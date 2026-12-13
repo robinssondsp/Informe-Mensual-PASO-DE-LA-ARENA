@@ -1,3 +1,5 @@
+import base64, re, logging
+from fastapi.responses import Response
 import os, json, sqlite3, secrets, hmac, hashlib, time, calendar
 from collections import defaultdict
 from contextlib import contextmanager,asynccontextmanager
@@ -50,6 +52,7 @@ async def lifespan(app):
         else:
             q('CREATE TABLE IF NOT EXISTS total_informes (id INTEGER PRIMARY KEY, mes TEXT NOT NULL, datos TEXT NOT NULL)')
             q('CREATE INDEX IF NOT EXISTS informes_mes ON total_informes(mes,id)')
+        seed_photos(q)
     yield
 app=FastAPI(lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url=None)
 app.mount('/static',StaticFiles(directory='static'))
@@ -131,8 +134,9 @@ def closed(x):
 def dashboard():
     if pending:return dict(today=str(today()),rows=[],pending=True)
     with db() as q:
-        rows=[dict(json.loads(s),id=i) for i,s in q('SELECT id,datos FROM total_informes ORDER BY mes DESC,id DESC').fetchall()]
-    return dict(today=str(today()),rows=with_comparisons(rows))
+        rows=[dict(json.loads(s),id=i) for i,s in q("SELECT id,datos FROM total_informes WHERE substr(mes,1,5)<>'foto:' ORDER BY mes DESC,id DESC").fetchall()]
+        catalog=photo_index(q)
+    return dict(today=str(today()),rows=with_comparisons(rows),catalog=catalog)
 
 def matching_cut(cut):
     current=date.fromisoformat(cut)
@@ -158,7 +162,7 @@ def add_reference(report_id,goal,data):
         if url:q('SELECT pg_advisory_xact_lock(2596190, 174)')
         else:q('BEGIN IMMEDIATE')
         row=q('SELECT datos FROM total_informes WHERE id=?',report_id).fetchone()
-        if not row or json.loads(row[0]).get('reference'):raise ValueError('Informe inexistente.')
+        if not row or not json.loads(row[0]).get('month'):raise ValueError('Informe inexistente.')
         target=matching_cut(json.loads(row[0])['cut'])
         if not target or dates[0]!=dates[1].replace(day=1) or dates[1].isoformat()!=target:
             raise ValueError('El archivo debe cubrir exactamente el período indicado, desde el día 1.')
@@ -216,3 +220,50 @@ async def upload(req:Request):
                 files.append(await f.read(10485761) if getattr(f,'filename',None) else b'')
             return await run_in_threadpool(save,form.get('month',''),form,files)
     except ValueError as e:raise HTTPException(422,str(e))
+
+# Photos use a separate prefix in the append-only store. Reports never include image bytes.
+def photo_index(q):
+    return {k[5:]:i for k,i in q("SELECT mes,MAX(id) FROM total_informes WHERE substr(mes,1,5)='foto:' GROUP BY mes").fetchall()}
+
+def clean_sku(code):
+    code=code.strip().upper()
+    if not re.fullmatch(r'[A-Z0-9][A-Z0-9._/+ -]{0,63}',code):
+        raise ValueError('Revisá el código SKU.')
+    return code
+
+def store_photo(q,code,raw):
+    code=clean_sku(code)
+    if len(raw)>900000 or raw[:4]!=b'RIFF' or raw[8:12]!=b'WEBP' or len(raw)<32:
+        raise ValueError('Imagen inválida. Seleccioná otra foto.')
+    payload=json.dumps({'webp':base64.b64encode(raw).decode('ascii')})
+    q('INSERT INTO total_informes(mes,datos) VALUES(?,?)','foto:'+code,payload)
+
+def seed_photos(q):
+    initial={k[10:]:v for k,v in os.environ.items() if k.startswith('SKU_IMAGE_') and v}
+    if not initial:return
+    if url:q('SELECT pg_advisory_xact_lock(2596190, 175)')
+    existing=photo_index(q)
+    for code,data in initial.items():
+        if code not in existing:store_photo(q,code,base64.b64decode(data,validate=True))
+    logging.getLogger('uvicorn.error').info('Catalog verified: %d/%d',len(set(initial)&set(photo_index(q))),len(initial))
+
+@app.get('/photos/{photo_id}',dependencies=[Depends(auth)])
+def photo(photo_id:int):
+    with db() as q:
+        record=q("SELECT datos FROM total_informes WHERE id=? AND substr(mes,1,5)='foto:'",photo_id).fetchone()
+    if not record:raise HTTPException(404,'Foto no disponible.')
+    return Response(base64.b64decode(json.loads(record[0])['webp']),media_type='image/webp')
+
+@app.post('/photos',dependencies=[Depends(auth)])
+def upload_photo(sku:str=Form(),image:str=Form(),version:int=Form()):
+    try:
+        code=clean_sku(sku)
+        raw=base64.b64decode(image,validate=True)
+        with db() as q:
+            if url:q('SELECT pg_advisory_xact_lock(2596190, 175)')
+            else:q('BEGIN IMMEDIATE')
+            if photo_index(q).get(code,0)!=version:
+                raise ValueError('La foto ya cambió. Actualizá la página.')
+            store_photo(q,code,raw)
+            return {'catalog':photo_index(q)}
+    except ValueError as error:raise HTTPException(422,str(error))

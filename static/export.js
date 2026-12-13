@@ -1,5 +1,14 @@
-function exportReport(x,p,scale){
+async function exportReport(x,p,scale){
  if(!x)return
+ const pictures=new Map(),button=$('#download')
+ button.disabled=true;$('#error').textContent=''
+ try{
+  const ids=new Set([...(p?.top||[]),...x.top].map(v=>photoId(v.code)).filter(Boolean))
+  await Promise.all([...ids].map(async id=>{
+   const img=new Image();img.src='/photos/'+id;await img.decode();pictures.set(id,img)
+  }))
+ }catch{$('#error').textContent='No se pudieron cargar las fotos. Volvé a intentar.';return}
+ finally{button.disabled=false}
  const canvas=document.createElement('canvas')
  canvas.width=1080*scale;canvas.height=1920*scale
  const c=canvas.getContext('2d')
@@ -55,18 +64,27 @@ function exportReport(x,p,scale){
   label(r?'Hasta '+date(r.cut)+' · Unidades netas':'Sin corte anterior',l+24,1330,21,gray,500,435)
   for(let j=0;j<4;j++){
    const v=r?.top[j],y=1386+j*107
-   label('0'+(j+1),l+24,y,21,teal)
-   label(v?v.code:'—',l+71,y,24,ink,700,260)
+   const img=v&&pictures.get(photoId(v.code))
+   if(img){
+    box(l+14,y-30,90,90,'#c1dbe3',14)
+    box(l+15,y-29,88,88,white,13)
+    box(l+19,y-25,80,80,'#d8edf2',10)
+    const k=74/Math.max(img.width,img.height)
+    c.drawImage(img,l+59-img.width*k/2,y+15-img.height*k/2,img.width*k,img.height*k)
+   }
+   const offset=img?112:24
+   label('0'+(j+1),l+offset,y,19,teal)
+   label(v?v.code:'—',l+offset+36,y,22,ink,700,img?211:260)
    label(v?Number(v.qty).toLocaleString('es-UY'):'—',l+458,y,25,teal,700,110,'right')
    let name=v?.name||''
    c.font='400 20px Arial, sans-serif'
-   if(c.measureText(name).width>435){
+   if(c.measureText(name).width>458-offset){
     name=name.slice(0,75)
-    while(c.measureText(name+'…').width>435)name=name.slice(0,-1)
+    while(c.measureText(name+'…').width>458-offset)name=name.slice(0,-1)
     name+='…'
    }
-   label(name,l+24,y+33,20,gray,400,435)
-   bar(l+24,y+52,434,v?Number(v.qty)/Number(r.top[0].qty):0)
+   label(name,l+offset,y+33,20,gray,400,458-offset)
+   bar(l+offset,y+52,458-offset,v?Number(v.qty)/Number(r.top[0].qty):0)
   }
  })
  label('Zeta Software   /   Informe #'+x.id,48,1868,21,gray)

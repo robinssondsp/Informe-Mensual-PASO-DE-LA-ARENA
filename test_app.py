@@ -73,3 +73,27 @@ class Test(unittest.TestCase):
     self.assertIsNone(app.matching_cut('2026-03-29'))
     rows=app.with_comparisons([dict(id=i,cut=d,goal=g,sales=0) for i,d,g in [(3,'2025-02-08',250),(2,'2025-01-08',180),(1,'2025-01-08',150)]])
     self.assertEqual(rows[0]['comparison']['goal'],180)
+
+ def test_catalog(self):
+    import base64
+    with tempfile.TemporaryDirectory() as td:
+        from unittest.mock import patch
+        raw=base64.b64decode('UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA')
+        encoded=base64.b64encode(raw).decode()
+        with patch.dict(os.environ,{'DB_FILE':td+'/photos.db','SKU_IMAGE_TEST01':encoded}):
+            for _ in range(2):
+                with TestClient(app.app) as c:
+                    self.assertEqual(c.get('/photos/1').status_code,401)
+                    c.headers.update({'X-Total':'1'})
+                    c.post('/login',data=dict(user='Vendedor',password='clave-de-prueba'))
+                    data=c.get('/api').json()
+                    self.assertEqual(data['rows'],[])
+                    self.assertEqual(data['catalog']['TEST01'],1)
+                    self.assertEqual(c.get('/photos/1').content,raw)
+                    if not _:
+                        payload=dict(sku=' test02 ',version=0,image=encoded)
+                        self.assertEqual(c.post('/photos',data=payload).status_code,200)
+                        self.assertEqual(c.post('/photos',data=payload).status_code,422)
+                        payload['version']=2
+                        self.assertEqual(c.post('/photos',data=payload).status_code,200)
+                    self.assertEqual(c.get('/api').json()['catalog']['TEST02'],3)

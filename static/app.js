@@ -6,7 +6,7 @@ const change=x=>(x>0?'+':'')+pct(x)
 const month=m=>new Date(m+'-01T12:00:00').toLocaleDateString('es-UY',{month:'long',year:'numeric'})
 const date=d=>d.split('-').reverse().join('/')
 const safe=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
-let rows=[],today=''
+let rows=[],today='',catalog={}
 form.onsubmit=async e=>{
  e.preventDefault()
  const b=form.querySelector('button:not([type])'),error=form.querySelector('[role=alert]')
@@ -24,8 +24,13 @@ function previousMonth(m){
  d.setDate(0)
  return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')
 }
+function photoId(code){return catalog[code.trim().toUpperCase()]}
+function thumbnail(code){
+ const id=photoId(code)
+ return '<button type="button" class="frame" data-sku="'+safe(code).replaceAll('"','&quot;')+'" aria-label="Foto de '+safe(code).replaceAll('"','&quot;')+'">'+(id?'<img alt="" src="/photos/'+Number(id)+'">':'<span>+ Foto</span>')+'</button>'
+}
 function ranking(x,label,m){
- const list=x?x.top.map((v,i)=>'<div class="product"><b>0'+(i+1)+'</b><div><strong>'+safe(v.code)+'</strong><small>'+safe(v.name)+'</small><progress max="'+Number(x.top[0].qty)+'" value="'+Number(v.qty)+'"></progress></div><strong>'+Number(v.qty).toLocaleString('es-UY')+'</strong></div>').join('')||'<p>Sin unidades positivas</p>':
+ const list=x?x.top.map((v,i)=>'<div class="product has-photo"><b>0'+(i+1)+'</b>'+thumbnail(v.code)+'<div><strong>'+safe(v.code)+'</strong><small>'+safe(v.name)+'</small><progress max="'+Number(x.top[0].qty)+'" value="'+Number(v.qty)+'"></progress></div><strong>'+Number(v.qty).toLocaleString('es-UY')+'</strong></div>').join('')||'<p>Sin unidades positivas</p>':
  [1,2,3,4].map(i=>'<div class="product placeholder"><b>0'+i+'</b><span></span><strong>—</strong></div>').join('')
  return '<article class="card"><div class="tag">'+label+'</div><h2>'+month(m)+'</h2><small>'+(x?'Del 01 al '+date(x.cut)+' · Unidades netas':'Sin datos de artículos')+'</small>'+list+'</article>'
 }
@@ -85,7 +90,7 @@ function configure(){
 async function load(id){
  const r=await fetch('/api');if(r.status===401)return location.reload()
  if(!r.ok)throw Error('No se pudo consultar el historial.')
- const data=await r.json();rows=data.rows;today=data.today
+ const data=await r.json();rows=data.rows;today=data.today;catalog=data.catalog||{}
  if(data.pending){$('#report').innerHTML='<article class="card empty"><div class="tag">CONFIGURACIÓN INICIAL</div><h2>Falta conectar la base de datos</h2><p>La carga de informes se habilitará cuando esté disponible el almacenamiento permanente.</p></article>';return}
  const select=$('#history');select.replaceChildren()
  for(const x of rows)select.add(new Option(date(x.cut)+' · #'+x.id,x.id))
@@ -95,7 +100,7 @@ async function load(id){
  }
  select.hidden=$('#print').hidden=$('#size').hidden=$('#download').hidden=!rows.length
  select.onchange=()=>render(select.value)
- $('#open').disabled=false;render(select.value)
+ $('#catalog-open').disabled=false;$('#open').disabled=false;render(select.value)
 }
 if(!login){
  $('#cancel-ref').onclick=()=>$('#compare-dialog').close()
