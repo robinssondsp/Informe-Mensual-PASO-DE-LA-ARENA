@@ -1,0 +1,85 @@
+import re, unicodedata, calendar
+from datetime import datetime, date
+from decimal import Decimal, InvalidOperation
+from io import BytesIO
+from zipfile import ZipFile
+import openpyxl
+import xlrd
+
+def norm(s):
+    return ''.join(c for c in unicodedata.normalize('NFD',str(s or '').strip().upper()) if not unicodedata.combining(c))
+
+def number(x):
+    try:
+        if isinstance(x,str) and ',' in x:
+            x=x.replace('.','').replace(',','.')
+        n=Decimal(str(x).replace('$','').strip())
+        if not n.is_finite() or abs(n)>10**12 or n!=n.quantize(Decimal('.01')):
+            raise ValueError
+        return n
+    except (InvalidOperation, ValueError):
+        raise ValueError('Hay un importe o cantidad inválidos.')
+
+def read(data):
+    if len(data)>10*1024**2: raise ValueError('El archivo supera 10 MB.')
+    try:
+        if data.startswith(b'PK'):
+            with ZipFile(BytesIO(data)) as z:
+                if sum(i.file_size for i in z.infolist())>60*1024**2: raise ValueError
+            w=openpyxl.load_workbook(BytesIO(data),data_only=True,read_only=True)
+            try:
+                s=w.worksheets[0]
+                if (s.max_row or 0)>50000 or (s.max_column or 0)>100: raise ValueError
+                return list(s.iter_rows(values_only=True))
+            finally: w.close()
+        s=xlrd.open_workbook(file_contents=data).sheet_by_index(0)
+        if s.nrows>50000 or s.ncols>100: raise ValueError
+        return [s.row_values(i) for i in range(s.nrows)]
+    except Exception:
+        raise ValueError('Excel inválido o demasiado grande. Usá el XLSX o XLS original de Zeta.')
+
+def parse(data, items):
+    rows=read(data)
+    title=' '.join(norm(v) for r in rows[:4] for v in r)
+    kind='ARTICULO' if items else 'VENDEDOR'
+    if 'VENTAS POR '+kind not in title: raise ValueError('Se esperaba Ventas por '+('Artículo' if items else 'Vendedor')+'.')
+    if not items and ('IVA INCLUIDO' not in title or 'EXPRESADOS EN $' not in title):
+        raise ValueError('Exportá Ventas por Vendedor en pesos con IVA incluido.')
+    ds=re.findall(r'\b\d{1,2}/\d{1,2}/(?:\d{4}|\d{2})\b',title)
+    if len(ds)!=2: raise ValueError('No se pudo identificar el período de Zeta.')
+    dates=[datetime.strptime(d,'%d/%m/%Y' if len(d.split('/')[-1])==4 else '%d/%m/%y').date() for d in ds]
+    for i,r in enumerate(rows[:20]):
+        h=list(map(norm,r))
+        if {kind,'NOMBRE','TOTAL $','CANTIDAD' if items else 'COMPROBANTES'}<=set(h): break
+    else: raise ValueError('Faltan columnas requeridas de Zeta.')
+    total=Decimal(0)
+    skus={}
+    for j,row in enumerate(rows[i+1:],i+2):
+        d=dict(zip(h,row))
+        raw=d['TOTAL $']
+        if not d[kind] and not d['NOMBRE']:
+            if raw in (None,''):continue
+            if total!=number(raw):raise ValueError('El detalle no coincide con el total de Zeta.')
+            if items and sum(v['qty'] for v in skus.values())!=number(d['CANTIDAD']):
+                raise ValueError('La suma de unidades difiere del total de Zeta.')
+            break
+        total+=number(raw)
+        if items:
+            code=str(d[kind] or '').strip().upper()
+            if not code:raise ValueError(f'Falta el SKU en la fila {j}.')
+            item=skus.setdefault(code,dict(code=code,name=str(d['NOMBRE'] or code).strip(),qty=Decimal(0)))
+            item['qty']+=number(d['CANTIDAD'])
+    else:raise ValueError('No se encontró la fila total de Zeta.')
+    return dates,int(total*100),skus
+
+def pair(sales,products,month,complete,today):
+    dates,cents,_=parse(sales,False)
+    other,_,skus=parse(products,True)
+    if dates!=other:raise ValueError('Las dos planillas deben tener las mismas fechas.')
+    a,b=dates
+    if a!=date.fromisoformat(month+'-01') or b<a or b.strftime('%Y-%m')!=month or b>today:
+        raise ValueError(f'Para {month} exportá desde el día 1 hasta el corte del mismo mes, sin fechas futuras.')
+    if complete and b.day!=calendar.monthrange(b.year,b.month)[1]:
+        raise ValueError('El mes anterior debe incluir hasta el último día calendario.')
+    best=sorted((v for v in skus.values() if v['qty']>0),key=lambda v:(-v['qty'],v['code']))[:4]
+    return dict(month=month,cut=b.isoformat(),sales=cents,top=[dict(x,qty=str(x['qty'])) for x in best])
