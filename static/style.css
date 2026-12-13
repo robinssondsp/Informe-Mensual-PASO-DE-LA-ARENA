@@ -14,3 +14,10 @@ dialog{width:min(620px,95%);max-height:92dvh;color:inherit}dialog::backdrop{back
 .login{display:grid;place-items:center;background:linear-gradient(145deg,#2596be,#08758c)}.login main{max-width:420px}.login .card{padding:36px}.login .brand{color:var(--cyan);display:block;margin-bottom:28px;font-size:40px}.login h1{font-size:28px;margin-bottom:25px}.login button{margin-top:16px}
 @media(max-width:760px){.grid,.duo,.files{grid-template-columns:1fr}.actions{flex-wrap:wrap;gap:8px}.actions>*{font-size:13px;padding:10px}.card,dialog{padding:18px}nav span{font-size:12px;padding-left:8px}nav{gap:8px}.brand{font-size:24px}nav button.plain{font-size:12px;padding:8px}main{padding:22px 0}}
 @media print{@page{size:A4 portrait;margin:10mm}*{print-color-adjust:exact}body{background:white}main,nav{width:100%}main{padding:14px 0}nav{height:42px}.actions,button,dialog{display:none!important}.grid{grid-template-columns:repeat(3,1fr)}.duo{grid-template-columns:1fr 1fr}.card{padding:12px}.number{font-size:19px}.product{margin-top:6px;padding-top:6px}.product small,small{font-size:11px}.product progress{margin:4px 0}.toolbar,.heading{margin:6px 0}h1{font-size:23px}h2{font-size:16px}.product{break-inside:avoid}}
+
+.password-wrap{position:relative}
+.password-wrap input{padding-right:52px;min-height:46px;font-size:16px}
+#toggle-password{position:absolute;right:1px;top:1px;bottom:1px;width:46px;margin:0;padding:0;display:grid;place-items:center;background:transparent;color:var(--teal)}
+#toggle-password:hover{background:#eaf6fa}
+#toggle-password:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
+#password[type=password]+button .eye-open,#password[type=text]+button .eye-closed{display:none}

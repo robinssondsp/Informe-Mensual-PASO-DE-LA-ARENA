@@ -71,3 +71,15 @@ if(!login){
  form.elements.month.onchange=configure
  load().catch(e=>$('#error').textContent=e.message)
 }
+
+if(login){
+ const password=$('#password'), toggle=$('#toggle-password')
+ function showPassword(visible){
+  password.type=visible?'text':'password'
+  toggle.title=visible?'Ocultar contraseña':'Mostrar contraseña'
+  toggle.setAttribute('aria-label',toggle.title)
+ }
+ toggle.addEventListener('click',()=>showPassword(password.type==='password'))
+ login.addEventListener('submit',()=>showPassword(false))
+ window.addEventListener('pagehide',()=>showPassword(false))
+}
