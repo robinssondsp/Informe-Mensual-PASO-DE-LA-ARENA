@@ -1,10 +1,17 @@
-<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Informe semanal · TOTAL</title><link rel="stylesheet" href="/static/style.css?v=3"><script defer src="/static/app.js?v=3"></script></head>
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Informe semanal · TOTAL</title><link rel="stylesheet" href="/static/style.css?v=4"><script defer src="/static/app.js?v=4"></script></head>
 <body><header><nav><strong class="brand">TOTAL</strong><span>Paso de la Arena</span><button id="logout" class="plain">Cerrar sesión</button></nav></header>
-<main><div class="toolbar"><div><div class="tag">INFORME SEMANAL &nbsp; / &nbsp; UYU</div><h1>Rendimiento comercial</h1></div><div class="actions"><select aria-label="Corte guardado" id="history" hidden></select><button class="plain" id="print" hidden>Imprimir</button><button id="open" disabled>↑ &nbsp; Subir datos</button></div></div>
+<main><div class="toolbar"><div><div class="tag">INFORME SEMANAL &nbsp; / &nbsp; UYU</div><h1>Rendimiento comercial</h1></div><div class="actions"><select aria-label="Corte guardado" id="history" hidden></select><button class="plain" id="print" hidden>Imprimir</button><select id="size" aria-label="Resolución de imagen" hidden><option value="1">Full HD · 1080 × 1920</option><option value="2">4K · 2160 × 3840</option></select><button class="plain" id="download" hidden>Descargar PNG</button><button id="open" disabled>↑ &nbsp; Subir datos</button></div></div>
 <p id="error" role="alert"></p><section id="report"><p role="status">Cargando informe…</p></section></main>
 <dialog><form id="upload"><div class="line"><h2>Subir datos</h2><button type="button" class="plain" id="close" aria-label="Cerrar">✕</button></div>
 <p>Usá acumulados desde el día 1 hasta el mismo corte. Cada carga conserva el historial.</p>
 <label>Mes del informe<input type="month" name="month" required></label>
 <fieldset id="prev"><legend>Mes anterior</legend><label>Meta anterior en pesos<input name="previousGoal" type="number" step=".01" min=".01" required></label><div class="files"><label>Ventas por vendedor<input type="file" name="previousSales" accept=".xls,.xlsx" required></label><label>Ventas por artículo<input type="file" name="previousItems" accept=".xls,.xlsx" required></label></div></fieldset>
 <p id="ready"></p><fieldset><legend id="current">Mes del informe</legend><label>Meta vigente en pesos<input name="goal" type="number" min=".01" step=".01" required></label><small id="hint"></small><div class="files"><label>Ventas por vendedor<input type="file" name="sales" accept=".xls,.xlsx" required></label><label>Ventas por artículo<input type="file" name="items" accept=".xls,.xlsx" required></label></div></fieldset>
-<input type="hidden" name="version"><p role="alert"></p><button>Guardar corte</button></form></dialog></body></html>
+<input type="hidden" name="version"><p role="alert"></p><button>Guardar corte</button></form></dialog><dialog id="compare-dialog"><form id="reference">
+<div class="line"><h2>Comparar al mismo día</h2><button type="button" id="cancel-ref" class="plain" aria-label="Cerrar">✕</button></div>
+<p id="period"></p><input type="hidden" name="report">
+<label>Ventas por vendedor con IVA en pesos<input type="file" name="sales" accept=".xls,.xlsx" required></label>
+<label>Meta mensual vigente en esa fecha, en pesos<input name="goal" type="number" min=".01" step=".01" required></label>
+<small>Confirmá la meta que regía ese día, incluso si después se reajustó. Este corte se guarda para futuras comparaciones.</small>
+<p role="alert"></p><button>Guardar comparación</button></form></dialog>
+<script defer src="/static/export.js?v=4"></script></body></html>

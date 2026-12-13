@@ -48,5 +48,28 @@ class Test(unittest.TestCase):
         self.assertEqual(send(files(14,False)).json()['id'],y['id'])
         self.assertEqual(send(files(7,False)).status_code,422)
         self.assertEqual(len(c.get('/api').json()['rows']),3)
+        self.assertIsNone(c.get('/api').json()['rows'][0]['comparison'])
+        ref=dict(report=str(y['id']),goal='950')
+        def compare(day):
+            return c.post('/comparison',data=ref,files={'sales':('ventas.xlsx',book('01',day,False))})
+        self.assertEqual(compare(13).status_code,422)
+        self.assertEqual(compare(14).status_code,200)
+        self.assertEqual(compare(14).status_code,422)
+        rows=c.get('/api').json()['rows']
+        self.assertEqual(len(rows),3)
+        self.assertEqual(rows[0]['comparison'],dict(sales=60090,goal=95000,cut='2025-01-14'))
+        self.assertIsNone(rows[1]['comparison'])
+        from unittest.mock import patch
+        with patch('app.time.time',return_value=app.time.time()+9*3600):
+            response=c.get('/api')
+            self.assertEqual(response.status_code,200)
+            self.assertIn('Max-Age=31536000',response.headers['set-cookie'])
         c.post('/logout')
         self.assertEqual(c.get('/api').status_code,401)
+
+ def test_dates(self):
+    self.assertEqual(app.matching_cut('2026-01-15'),'2025-12-15')
+    self.assertEqual(app.matching_cut('2024-03-29'),'2024-02-29')
+    self.assertIsNone(app.matching_cut('2026-03-29'))
+    rows=app.with_comparisons([dict(id=i,cut=d,goal=g,sales=0) for i,d,g in [(3,'2025-02-08',250),(2,'2025-01-08',180),(1,'2025-01-08',150)]])
+    self.assertEqual(rows[0]['comparison']['goal'],180)

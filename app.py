@@ -9,7 +9,7 @@ from fastapi import FastAPI, Request, HTTPException, Depends, Form
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
-from zeta import pair,number
+from zeta import pair,number,parse
 load_dotenv()
 url=os.getenv('DATABASE_URL')
 prod=bool(os.getenv('RENDER') or os.getenv('PRODUCTION'))
@@ -65,13 +65,27 @@ async def headers(req,call):
             from fastapi.responses import JSONResponse
             return JSONResponse({'detail':'Máximo 10 MB por archivo.'},413)
     res=await call(req)
+    if getattr(req.state,'renew',False) and res.status_code<400:
+        remember(res,req.state.session_token)
     res.headers.update({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
     return res
 
 def sign(value):return hmac.new(key,(value+encoded).encode(),hashlib.sha256).hexdigest()
+def remember(res,token):
+    res.set_cookie('sesion',token+'.'+sign(token),httponly=True,secure=prod,
+                   samesite='strict',max_age=365*86400)
+
 def auth(req:Request):
     value,_,sig=req.cookies.get('sesion','').partition('.')
-    if not value.isascii() or not sig.isascii() or not hmac.compare_digest(sign(value),sig) or int(value.split('-')[0])<time.time():raise HTTPException(401,'Ingresá nuevamente.')
+    if not value.isascii() or not sig.isascii() or not hmac.compare_digest(sign(value),sig):
+        raise HTTPException(401,'Ingresá nuevamente.')
+    if not value.startswith('v2-'):
+        expires=value.split('-')[0]
+        if not expires.isdigit() or int(expires)<time.time():
+            raise HTTPException(401,'Ingresá nuevamente.')
+        value='v2-'+secrets.token_hex(32)
+    req.state.session_token=value
+    req.state.renew=True
 
 @app.post('/login')
 def login(req:Request,user:str=Form(),password:str=Form()):
@@ -84,9 +98,9 @@ def login(req:Request,user:str=Form(),password:str=Form()):
     if not hmac.compare_digest(hashlib.pbkdf2_hmac('sha256',password.encode(),salt.encode(),600000).hex(),digest) or user!='Vendedor':
         raise HTTPException(401,'Usuario o clave incorrectos.')
     attempts.pop(ip,None)
-    token=str(int(now)+28800)+'-'+secrets.token_hex(12)
+    token='v2-'+secrets.token_hex(32)
     res=RedirectResponse('/',303)
-    res.set_cookie('sesion',token+'.'+sign(token),httponly=True,secure=prod,samesite='strict',max_age=28800)
+    remember(res,token)
     return res
 
 @app.post('/logout')
@@ -118,7 +132,51 @@ def dashboard():
     if pending:return dict(today=str(today()),rows=[],pending=True)
     with db() as q:
         rows=[dict(json.loads(s),id=i) for i,s in q('SELECT id,datos FROM total_informes ORDER BY mes DESC,id DESC').fetchall()]
-    return dict(today=str(today()),rows=rows)
+    return dict(today=str(today()),rows=with_comparisons(rows))
+
+def matching_cut(cut):
+    current=date.fromisoformat(cut)
+    last=current.replace(day=1)-timedelta(days=1)
+    return last.replace(day=current.day).isoformat() if current.day<=last.day else None
+
+def with_comparisons(records):
+    by_day={}
+    reports=[]
+    for row in sorted(records,key=lambda x:x['id']):
+        by_day[row['cut']]=dict(cut=row['cut'],goal=row['goal'],sales=row['sales'])
+    for row in records:
+        if row.get('reference'):continue
+        target=matching_cut(row['cut'])
+        reports.append(dict(row,compareCut=target,comparison=by_day.get(target)))
+    return reports
+
+def add_reference(report_id,goal,data):
+    dates,cents,_=parse(data,False)
+    goal=int(number(goal)*100)
+    if goal<=0:raise ValueError('La meta vigente al corte debe ser positiva.')
+    with db() as q:
+        if url:q('SELECT pg_advisory_xact_lock(2596190, 174)')
+        else:q('BEGIN IMMEDIATE')
+        row=q('SELECT datos FROM total_informes WHERE id=?',report_id).fetchone()
+        if not row or json.loads(row[0]).get('reference'):raise ValueError('Informe inexistente.')
+        target=matching_cut(json.loads(row[0])['cut'])
+        if not target or dates[0]!=dates[1].replace(day=1) or dates[1].isoformat()!=target:
+            raise ValueError('El archivo debe cubrir exactamente el período indicado, desde el día 1.')
+        m=target[:7]
+        for (raw,) in q('SELECT datos FROM total_informes WHERE mes IN (?,?)',m,'ref:'+m).fetchall():
+            if json.loads(raw)['cut']==target:raise ValueError('Ya hay un corte para esa fecha. Actualizá la página.')
+        record=dict(reference=True,cut=target,goal=goal,sales=cents,saved=datetime.now(zone).isoformat(timespec='seconds'))
+        q('INSERT INTO total_informes(mes,datos) VALUES(?,?)','ref:'+m,json.dumps(record))
+    return {'id':report_id}
+
+@app.post('/comparison',dependencies=[Depends(auth)])
+async def comparison(req:Request):
+    try:
+        async with req.form(max_files=1,max_fields=3) as form:
+            f=form.get('sales')
+            if not getattr(f,'filename',None):raise ValueError('Seleccioná Ventas por Vendedor.')
+            return await run_in_threadpool(add_reference,int(form.get('report','0')),form.get('goal',''),await f.read(10485761))
+    except ValueError as e:raise HTTPException(422,str(e))
 
 def save(m,form,files):
     now=today()

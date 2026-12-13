@@ -29,6 +29,20 @@ function ranking(x,label,m){
  [1,2,3,4].map(i=>'<div class="product placeholder"><b>0'+i+'</b><span></span><strong>—</strong></div>').join('')
  return '<article class="card"><div class="tag">'+label+'</div><h2>'+month(m)+'</h2><small>'+(x?'Del 01 al '+date(x.cut)+' · Unidades netas':'Sin datos de artículos')+'</small>'+list+'</article>'
 }
+function points(x){
+ const n=Math.round(x*10000)/100
+ return (n>0?'+':'')+n.toLocaleString('es-UY',{minimumFractionDigits:2,maximumFractionDigits:2})+' pp'
+}
+function comparisonCard(x){
+ const ref=x?.comparison
+ const progress=(record,label)=>'<div class="comp-col"><div class="tag">'+label+'</div><strong>'+(record?pct(record.sales/record.goal):'—')+'</strong>'+
+ (record?'<progress max="1" value="'+Math.max(0,record.sales/record.goal)+'"></progress><small>'+money(record.sales)+' de '+money(record.goal)+'</small>':'<div class="empty-track"></div>')+'</div>'
+ const diff=ref?points(x.sales/x.goal-ref.sales/ref.goal):'—'
+ const note=!x?'La comparación aparecerá al cargar las ventas.':!x.compareCut?'El mes anterior no tiene un día '+x.cut.slice(-2)+'.':!ref?'Falta el acumulado del 01 al '+date(x.compareCut)+'.': 'Diferencia en puntos porcentuales del avance sobre cada meta.'
+ return '<article class="card comparison"><div class="line"><h2>Avance al mismo día</h2><b>'+diff+'</b></div><div class="duo">'+
+ progress(ref,'MES ANTERIOR'+(x?.compareCut?' · '+date(x.compareCut):''))+progress(x,'MES DEL INFORME'+(x?' · '+date(x.cut):''))+
+ '</div><div class="line note"><small>'+note+'</small>'+(x?.compareCut&&!ref?'<button type="button" id="add-ref">Cargar corte anterior</button>':'')+'</div></article>'
+}
 function render(id){
  const x=rows.find(v=>v.id==id), p=rows.find(v=>v.id===x?.parent)
  const m=x?.month||today.slice(0,7), prev=p?.month||previousMonth(m)
@@ -40,10 +54,19 @@ function render(id){
  '<article class="card runway"><div class="line"><strong>Avance mensual</strong><b>'+(x?pct(ratio):'—')+'</b></div>'+
  (x?'<progress aria-label="Avance mensual" max="1" value="'+Math.max(0,ratio)+'"></progress>':'<div class="empty-track"></div>')+
  '<div class="line"><small>0 %</small><small>100 %</small></div></article>'+
- '<div class="duo">'+kpi('META FRENTE A '+month(prev).toUpperCase(),p?change(x.goal/p.goal-1):null,p?money(p.goal)+' → '+money(x.goal):'Sin comparación disponible')+
+ comparisonCard(x)+'<div class="duo">'+kpi('META FRENTE A '+month(prev).toUpperCase(),p?change(x.goal/p.goal-1):null,p?money(p.goal)+' → '+money(x.goal):'Sin comparación disponible')+
  kpi('REAJUSTE DEL MES',x?(adj?change(adj):'Sin variación'):null,x?'Meta inicial '+money(x.initial)+' · Diferencia '+money(x.goal-x.initial):'Meta inicial y diferencia')+'</div>'+
  '<h2 class="heading">Los 4 artículos más vendidos</h2><div class="duo">'+ranking(p,'MES ANTERIOR',prev)+ranking(x,'MES DEL INFORME',m)+'</div>'+
  '<footer>'+(x?'Zeta Software · Ventas por vendedor con IVA y artículos por cantidad · Guardado el '+date(x.saved.slice(0,10))+' a las '+x.saved.slice(11,19):'Para crear el primer informe, usá Subir datos y adjuntá las ventas por vendedor y por artículo de ambos meses.')+'</footer>'
+ if($('#add-ref'))$('#add-ref').onclick=()=>{
+  const f=$('#reference');f.reset()
+  f.elements.report.value=x.id
+  f.elements.goal.value=p?p.goal/100:''
+  f.querySelector('[role=alert]').textContent=''
+  $('#period').textContent='Exportá de Zeta desde el 01/'+date(x.compareCut).slice(3)+' hasta el '+date(x.compareCut)+'.'
+  $('#compare-dialog').showModal()
+ }
+ $('#download').onclick=()=>exportReport(x,p,Number($('#size').value))
 }
 function configure(){
  const f=form.elements,m=f.month.value;if(!m)return
@@ -70,11 +93,24 @@ async function load(id){
   const last=rows.reduce((a,b)=>a.id>b.id?a:b)
   select.value=String(id??last.id)
  }
- select.hidden=$('#print').hidden=!rows.length
+ select.hidden=$('#print').hidden=$('#size').hidden=$('#download').hidden=!rows.length
  select.onchange=()=>render(select.value)
  $('#open').disabled=false;render(select.value)
 }
 if(!login){
+ $('#cancel-ref').onclick=()=>$('#compare-dialog').close()
+ $('#reference').onsubmit=async e=>{
+  e.preventDefault()
+  const f=e.currentTarget,b=f.querySelector('button:not([type])'),error=f.querySelector('[role=alert]')
+  b.disabled=true;error.textContent=''
+  try{
+   const r=await post('/comparison',new FormData(f))
+   if(r.status===401)return location.reload()
+   const data=await r.json()
+   if(!r.ok)throw Error(data.detail||'No se pudo guardar el corte.')
+   await load(data.id);$('#compare-dialog').close()
+  }catch(err){error.textContent=err.message}finally{b.disabled=false}
+ }
  $('#logout').onclick=async()=>{await post('/logout');location.reload()}
  $('#print').onclick=()=>window.print()
  $('#open').onclick=()=>{form.reset();form.querySelector('[role=alert]').textContent='';form.elements.month.value=form.elements.month.max=today.slice(0,7);configure();$('dialog').showModal()}
