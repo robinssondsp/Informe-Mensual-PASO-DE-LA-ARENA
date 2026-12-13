@@ -15,12 +15,14 @@ url=os.getenv('DATABASE_URL')
 prod=bool(os.getenv('RENDER') or os.getenv('PRODUCTION'))
 key=os.environ['SECRET_KEY'].encode()
 encoded=os.environ['PASSWORD_HASH']
-if len(key)<32 or (prod and not url): raise RuntimeError('Revisar SECRET_KEY y DATABASE_URL')
+pending=prod and not url
+if len(key)<32: raise RuntimeError('Revisar SECRET_KEY y DATABASE_URL')
 zone=ZoneInfo('America/Montevideo')
 def today():return datetime.now(zone).date()
 
 @contextmanager
 def db():
+    if pending:raise HTTPException(503,'Falta conectar la base de datos.')
     if url:
         import psycopg
         opts={'sslmode':'require'}
@@ -34,6 +36,9 @@ def db():
 
 @asynccontextmanager
 async def lifespan(app):
+    if pending:
+        yield
+        return
     with db() as q:
         q('CREATE TABLE IF NOT EXISTS total_informes (id '+('BIGSERIAL' if url else 'INTEGER')+' PRIMARY KEY, mes TEXT NOT NULL, datos TEXT NOT NULL)')
         q('CREATE INDEX IF NOT EXISTS informes_mes ON total_informes(mes,id)')
@@ -88,6 +93,7 @@ def index(req:Request):
     return FileResponse('panel.html')
 @app.get('/health')
 def health():
+    if pending:return {'ok':True,'storage':False}
     with db() as q:q('SELECT 1')
     return {'ok':True}
 
@@ -101,6 +107,7 @@ def closed(x):
     return d.day==calendar.monthrange(d.year,d.month)[1]
 @app.get('/api',dependencies=[Depends(auth)])
 def dashboard():
+    if pending:return dict(today=str(today()),rows=[],pending=True)
     with db() as q:
         rows=[dict(json.loads(s),id=i) for i,s in q('SELECT id,datos FROM total_informes ORDER BY mes DESC,id DESC').fetchall()]
     return dict(today=str(today()),rows=rows)

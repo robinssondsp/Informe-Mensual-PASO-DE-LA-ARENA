@@ -55,6 +55,7 @@ async function load(id){
  const r=await fetch('/api');if(r.status===401)return location.reload()
  if(!r.ok)throw Error('No se pudo consultar el historial.')
  const data=await r.json();rows=data.rows;today=data.today
+ if(data.pending){$('#report').innerHTML='<article class="card empty"><div class="tag">CONFIGURACIÓN INICIAL</div><h2>Falta conectar la base de datos</h2><p>La carga de informes se habilitará cuando esté disponible el almacenamiento permanente.</p></article>';return}
  const select=$('#history');select.replaceChildren()
  for(const x of rows)select.add(new Option(date(x.cut)+' · #'+x.id,x.id))
  if(id)select.value=id
