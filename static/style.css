@@ -65,7 +65,7 @@ body:not(.login) nav,body:not(.login) main{width:min(1080px,94%)}
 .login .tag{letter-spacing:.7px;font-size:13px}
 .login form>button{width:100%;background:#006f83}
 @media (max-aspect-ratio:7/5),(max-width:720px){
- .login{background-image:url(/static/mobile.webp?v=9);background-position:56% 50%;min-height:max(100svh,700px);align-items:start}
+ .login{background-image:url(/static/mobile.webp?v=10);background-position:56% 50%;min-height:max(100svh,700px);align-items:start}
  .login main{width:min(89%,370px);margin:clamp(12px,calc(45svh - 310px),14svh) auto 0;padding:0}
  .login .card{padding:16px 22px}.login label{margin:6px 0}.login form>button{margin-top:10px}.login .brand{font-size:31px}.login h1{margin:5px 0 14px;font-size:23px}.login input{font-size:16px}
 }
@@ -92,6 +92,14 @@ nav .brand{font-size:34px}nav span{font-size:18px}nav button.plain{background:#0
  .login{background-image:url(/static/wide.webp?v=9);background-position:58% 60%}
  .login main{width:min(34vw,370px);margin:auto 2vw auto auto}
 }
-@media (max-aspect-ratio:9/16),(max-width:394px){
- .login{background-size:100% auto;background-position:center bottom}
+@media (max-aspect-ratio:9/16){
+ .login{background-position:24% 50%}
+}
+@media (orientation:landscape) and (pointer:coarse) and (max-height:600px), (orientation:landscape) and (max-width:720px){
+ .login{background-image:url(/static/mobile.webp?v=10);background-position:center 55%;min-height:100svh;align-items:center}
+ .login main{width:min(48vw,350px);margin:8px 3vw 8px auto;padding:0}
+ .login .card{padding:12px 18px}.login .brand{font-size:25px;margin:0}
+ .login h1{font-size:19px;margin:3px 0 6px}.login label{margin:5px 0}
+ .login input{margin-top:3px;font-size:16px;padding:8px 10px}.login #password{padding-right:48px}
+ .login form>button{margin-top:7px;padding:9px}
 }
