@@ -49,21 +49,98 @@ function thumbnail(code){
  const id=photoId(code)
  return '<button type="button" class="frame" data-sku="'+safe(code).replaceAll('"','&quot;')+'" aria-label="Foto de '+safe(code).replaceAll('"','&quot;')+'">'+(id?'<img alt="" src="/photos/'+Number(id)+'">':'<span>+ Foto</span>')+'</button>'
 }
-function ranking(x,label,m){
- const list=x?x.top.map((v,i)=>'<div class="product has-photo"><b>0'+(i+1)+'</b>'+thumbnail(v.code)+'<div><strong>'+safe(v.code)+'</strong><small>'+safe(v.name)+'</small><progress max="'+Number(x.top[0].qty)+'" value="'+Number(v.qty)+'"></progress></div><strong class="quantity">'+icon('box')+Number(v.qty).toLocaleString('es-UY')+'</strong></div>').join('')||'<p>Sin unidades positivas</p>':
+let cuts={}
+const hues=['#057387','#af630e','#325392','#775699','#426675','#867263']
+function metrics(x,p){
+ if(!x)return {series:[[],[]],channels:[]}
+ const day=Number(x.cut.slice(-2)),[year,m]=x.month.split('-').map(Number)
+ const length=new Date(year,m,0).getDate()
+ const days=x.days??Array.from({length:day},(_,i)=>new Date(year,m-1,i+1).getDay()).filter(Boolean).length
+ function series(r,detail){
+  if(!r)return []
+  if(detail){
+   let sum=0
+   return detail.map((value,i)=>[i+1,sum+=value])
+  }
+  const points=Object.entries(cuts).filter(([d])=>d.startsWith(r.month+'-')&&d<r.cut)
+   .map(([d,v])=>[Number(d.slice(-2)),v])
+  return [...points,[Number(r.cut.slice(-2)),r.sales]].sort((a,b)=>a[0]-b[0])
+ }
+ let prev=series(p,x.priorDaily||p?.daily)
+ const cur=series(x,x.daily)
+ const conflict=!!x.comparison&&prev.some(([d,v])=>d===day&&v!==x.comparison.sales)
+ if(conflict)prev=series(p,null)
+ if(x.comparison)prev=[...prev.filter(([d])=>d!==day),[day,x.comparison.sales]].sort((l,r)=>l[0]-r[0])
+ const prior=x.comparison?.sales??prev.find(([d])=>d===day)?.[1]
+ const diff=prior==null?null:x.sales-prior
+ const names={counter:'Mostrador',dist:'Distribución',ml:'Mercado Libre',official:'Tienda oficial',sellers:'Vendedores',other:'Otros / sin asignar'}
+ const channels=Object.keys(names).map((key,i)=>({key,name:names[key],color:hues[i],value:x.channels?.[key]})).filter(a=>a.value!=null)
+ const valid=x.sales>0&&channels.every(a=>a.value>=0)&&channels.reduce((total,a)=>total+a.value,0)===x.sales
+ return {days,day,length,avg:days?money(x.sales/days):'—',elapsed:day/length,ratio:x.sales/x.goal,
+  prior,diff,variation:prior>0?change(diff/prior):'—',channels,valid,series:[prev,cur],
+  conflict}
+}
+function skuChange(x,v){
+ const same=x.sameUnits?.[v.code]
+ const base=same??x.priorUnits?.[v.code]
+ if(base==null)return 'Sin dato anterior'
+ const period=same!=null?'mismo día':'cierre anterior'
+ return Number(base)>0?change(Number(v.qty)/Number(base)-1)+' vs. '+period:'Base no positiva · '+period
+}
+function ranking(x,label,m,scale,current){
+ const list=x?x.top.map((v,i)=>`<div class="product has-photo"><b class="medal place${i+1}">${i+1}</b>${thumbnail(v.code)}<div><strong>${safe(v.code)}</strong><small>${safe(v.name)}</small><progress aria-label="Unidades frente al máximo de ambos períodos" max="${scale}" value="${Number(v.qty)}"></progress>${current?'<small class="sku-diff">'+skuChange(x,v)+'</small>':''}</div><strong class="quantity">${icon('box')}${Number(v.qty).toLocaleString('es-UY')}</strong></div>`).join('')||'<p>Sin unidades positivas</p>':
  [1,2,3,4].map(i=>'<div class="product placeholder"><b>0'+i+'</b><span></span><strong>—</strong></div>').join('')
- return '<article class="card"><div class="tag">'+icon(label==='MES ANTERIOR'?'past':'now')+label+'</div><h2>'+month(m)+'</h2><small>'+(x?'Del 01 al '+date(x.cut)+' · Unidades netas':'Sin datos de artículos')+'</small>'+list+'</article>'
+ return '<article class="card"><div class="tag">'+icon(current?'now':'past')+label+'</div><h2>'+month(m)+'</h2><small>'+(x?'Del 01 al '+date(x.cut)+' · Unidades netas':'Sin datos de artículos')+'</small>'+list+'</article>'
+}
+function bounds(series){
+ const all=series.flat()
+ return {max:Math.max(1,...all.map(a=>a[1])),min:Math.min(0,...all.map(a=>a[1])),last:Math.max(2,...all.map(a=>a[0]))}
+}
+function lineChart(a){
+ const {max,min,last}=bounds(a.series)
+ const X=d=>88+(d-1)*384/(last-1),Y=n=>20+174*(max-n)/(max-min)
+ const hues=['#926020','#00788a']
+ let svg='<svg viewBox="0 0 490 228" role="img" aria-label="Ventas acumuladas en pesos por día de corte">'
+ for(let i=0;i<4;i++){
+  const v=min+(max-min)*i/3
+  svg+=`<path d="M88 ${Y(v)}H472" stroke="#b5cbd4"/><text text-anchor="end" x="80" y="${Y(v)+4}">${(v/100).toLocaleString('es-UY',{notation:'compact',maximumFractionDigits:1})}</text>`
+ }
+ for(const d of Array.from(new Set([1,Math.ceil(last/2),last])))svg+=`<text x="${X(d)}" y="218" text-anchor="middle">${d}</text>`
+ a.series.forEach((data,i)=>{
+  if(!data.length)return
+  svg+=`<polyline points="${data.map(([d,v])=>X(d)+','+Y(v)).join(' ')}" stroke="${hues[i]}" stroke-width="${i?3:2.5}" stroke-dasharray="${i?'none':'6 4'}" fill="none"/>`
+  for(const [d,v] of data)svg+=`<circle cx="${X(d)}" cy="${Y(v)}" r="${i?4:5.5}" stroke="white" fill="${hues[i]}"><title>${i?'Actual':'Anterior'} · Día ${d} · ${money(v)}</title></circle>`
+ })
+ return svg+'</svg>'
+}
+function analytics(x,a){
+ const legend=a.series.map((s,i)=>`<span class="key${i}">${i?'Actual':'Anterior'} · ${s.length} ${s.length===1?'corte':'cortes'}</span>`).join('')
+ let slices='',offset=0
+ const list=a.channels.map(ch=>{
+  const share=a.valid?ch.value/x.sales:0
+  if(share>0)slices+=`<circle cx="60" cy="60" r="48" pathLength="100" stroke="${ch.color}" stroke-dasharray="${share*100} 100" stroke-dashoffset="${-offset}" />`
+  offset+=share*100
+  return `<div class="channel"><svg width="12" height="12" aria-hidden="true"><circle r="6" cx="6" cy="6" fill="${ch.color}"/></svg><span>${ch.name}</span><b>${money(ch.value)}</b><strong>${a.valid?pct(share):'—'}</strong></div>`
+ }).join('')
+ const donut=a.valid?`<svg class="donut" viewBox="0 0 120 120" aria-hidden="true"><g fill="none" stroke-width="18" transform="rotate(-90 60 60)">${slices}</g><text x="60" y="65" text-anchor="middle">100 %</text></svg>`:''
+ return `<div class="duo analytics"><article class="card"><h2>${icon('chart')} Facturación acumulada</h2><div class="legend">${legend}</div>
+ ${x?lineChart(a):'<p>Sin cortes guardados</p>'}
+ <small>Pesos por día del mes. Los puntos indican importes registrados. Las líneas unen cortes disponibles.</small>
+ ${a.conflict?'<small>El detalle anterior difiere del corte comparable. Se muestran solo los cortes de Zeta para ese mes.</small>':''}
+ </article><article class="card"><h2>${icon('pie')} Participación por canal</h2>${donut}${list||'<p>Este corte no contiene desglose por canal.</p>'}
+ ${list&&!a.valid?'<small>Sin porcentajes por importes negativos o total no positivo.</small>':''}
+ ${a.channels.some(ch=>ch.key==='sellers')?'<small>Vendedores incluye importes sin confirmación de Mostrador.</small>':''}</article></div>`
 }
 function points(x){
  const n=Math.round(x*10000)/100
  return (n>0?'+':'')+n.toLocaleString('es-UY',{minimumFractionDigits:2,maximumFractionDigits:2})+' pp'
 }
-function comparisonCard(x){
+function comparisonCard(x,a){
  const ref=x?.comparison
  const progress=(record,label,key)=>'<div class="comp-col"><div class="tag">'+icon(key)+label+'</div><strong>'+(record?pct(record.sales/record.goal):'—')+'</strong>'+
- (record?'<progress aria-label="'+label+'" max="1" value="'+Math.max(0,record.sales/record.goal)+'"></progress><small>'+money(record.sales)+' de '+money(record.goal)+'</small>':'<div class="empty-track"></div>')+'</div>'
+ (record?'<progress aria-label="'+label+'" max="1" value="'+Math.max(0,record.sales/record.goal)+'"></progress><small>'+money(record.sales)+' de '+money(record.goal)+'</small>':'<div class="empty-track"></div>'+(key==='past'&&a.prior!=null?'<small>'+money(a.prior)+' · Falta la meta al corte</small>':''))+'</div>'
  const diff=ref?points(x.sales/x.goal-ref.sales/ref.goal):'—'
- const note=!x?'La comparación aparecerá al cargar las ventas.':!x.compareCut?'El mes anterior no tiene un día '+x.cut.slice(-2)+'.':!ref?'Falta el acumulado del 01 al '+date(x.compareCut)+'.': 'Diferencia en puntos porcentuales del avance sobre cada meta.'
+ const note=!x?'La comparación aparecerá al cargar las ventas.':!x.compareCut?'El mes anterior no tiene un día '+x.cut.slice(-2)+'.':!ref?(a.prior!=null?'Falta confirmar la meta vigente al '+date(x.compareCut)+'.':'Falta el acumulado del 01 al '+date(x.compareCut)+'.'): 'Diferencia en puntos porcentuales del avance sobre cada meta.'
  return '<article class="card comparison"><div class="line"><h2>'+icon('compare')+'Avance al mismo día</h2><b>'+icon(trend(ref?x.sales/x.goal-ref.sales/ref.goal:null))+' '+diff+'</b></div><div class="duo">'+
  progress(ref,'MES ANTERIOR'+(x?.compareCut?' · '+date(x.compareCut):''),'past')+progress(x,'MES DEL INFORME'+(x?' · '+date(x.cut):''),'now')+
  '</div><div class="line note"><small>'+note+'</small>'+(x?.compareCut&&!ref?'<button type="button" id="add-ref">Cargar corte anterior</button>':'')+'</div></article>'
@@ -71,17 +148,25 @@ function comparisonCard(x){
 function render(id){
  const x=rows.find(v=>v.id==id), p=rows.find(v=>v.id===x?.parent)
  const m=x?.month||today.slice(0,7), prev=p?.month||previousMonth(m)
+ const a=metrics(x,p)
+ const scale=Math.max(Number(p?.top[0]?.qty||0),Number(x?.top[0]?.qty||0))||1
  const adj=x?x.goal/x.initial-1:null,ratio=x?x.sales/x.goal:null,delta=x?x.goal-x.sales:null
- const kpi=(key,a,b,c)=>'<article class="card stat"><div class="tag">'+icon(key)+a+'</div><div class="number">'+(b??'—')+'</div><small>'+c+'</small></article>'
- $('#report').innerHTML='<h2>'+month(m)+(x?' · Corte al '+date(x.cut):' · Sin datos cargados')+'</h2><div class="grid">'+
+ const kpi=(key,a,b,c)=>'<article class="card stat '+key+'"><div class="tag">'+icon(key)+a+'</div><div class="number">'+(b??'—')+'</div><small>'+c+'</small></article>'
+ $('#report').innerHTML='<h2>'+month(m)+(x?' · Corte al '+date(x.cut):' · Sin datos cargados')+'</h2><section class="slide"><div class="grid">'+
  kpi('sales','FACTURACIÓN CON IVA',x?money(x.sales):null,'Acumulado desde el día 1')+kpi('goal','META MENSUAL',x?money(x.goal):null,'Objetivo vigente')+
  kpi(x&&delta<=0?'check':'gap',x&&delta<0?'SOBRE LA META':'POR ALCANZAR',x?money(Math.abs(delta)):null,x&&delta<=0?'Meta alcanzada':'Saldo hasta la meta')+'</div>'+
  '<article class="card runway">'+ring(ratio)+'<div><div class="line"><strong>'+icon('pie')+'Avance mensual</strong><b>'+(x?pct(ratio):'—')+'</b></div>'+
  (x?'<progress aria-label="Avance mensual" max="1" value="'+Math.max(0,ratio)+'"></progress>':'<div class="empty-track"></div>')+
  '<div class="line"><small>0 %</small><small>100 %</small></div></div></article>'+
- comparisonCard(x)+'<div class="duo">'+kpi(trend(p?x.goal-p.goal:null),'META FRENTE A '+month(prev).toUpperCase(),p?change(x.goal/p.goal-1):null,p?icon('past')+' '+money(p.goal)+' → '+icon('goal')+' '+money(x.goal):'Sin comparación disponible')+
- kpi('adjust','REAJUSTE DEL MES',x?(adj?change(adj):'Sin variación'):null,x?icon('goal')+' Inicial '+money(x.initial)+' · '+icon(trend(adj))+' Diferencia '+money(x.goal-x.initial):'Meta inicial y diferencia')+'</div>'+
- '<h2 class="heading">'+icon('chart')+'Los 4 artículos más vendidos</h2><div class="duo">'+ranking(p,'MES ANTERIOR',prev)+ranking(x,'MES DEL INFORME',m)+'</div>'+
+ '<div class="duo pace">'+
+ kpi('now','MES TRANSCURRIDO',x?pct(a.elapsed):null,x?a.day+' de '+a.length+' días calendario · Meta alcanzada '+pct(ratio)+'<progress aria-label="Tiempo del mes transcurrido" max="1" value="'+a.elapsed+'"></progress>':'Días calendario al corte')+
+ kpi('sales','PROMEDIO POR DÍA OPERATIVO',a.avg,x?a.days+' días · '+(x.days?'Cantidad informada':'Lunes a sábado, sin descontar feriados'):'Sin corte')+'</div></section>'+
+ '<section class="slide">'+comparisonCard(x,a)+'<div class="duo sales-diff">'+
+ kpi(trend(a.diff),'DIFERENCIA DE FACTURACIÓN',a.diff!=null?(a.diff>0?'+':'')+money(a.diff):null,a.prior!=null?'Al '+date(x.compareCut)+' · '+money(a.prior):'Sin importe comparable')+
+ kpi(trend(a.diff),'VARIACIÓN DE FACTURACIÓN',a.variation,a.prior!=null&&a.prior<=0?'Base anterior no positiva':'Respecto al mismo día del mes anterior')+'</div><div class="duo">'+kpi(trend(p?x.goal-p.goal:null),'META FRENTE A '+month(prev).toUpperCase(),p?change(x.goal/p.goal-1):null,p?icon('past')+' '+money(p.goal)+' → '+icon('goal')+' '+money(x.goal):'Sin comparación disponible')+
+ kpi('adjust','REAJUSTE DEL MES',x?(adj?change(adj):'Sin variación'):null,x?icon('goal')+' Inicial '+money(x.initial)+' · '+icon(trend(adj))+' Diferencia '+money(x.goal-x.initial):'Meta inicial y diferencia')+'</div></section>'+
+ '<section class="slide">'+analytics(x,a)+'</section><section class="slide ranking">'+
+ '<h2 class="heading">'+icon('chart')+'Los 4 artículos más vendidos</h2><div class="duo">'+ranking(p,'MES ANTERIOR',prev,scale,false)+ranking(x,'MES DEL INFORME',m,scale,true)+'</div><small class="rank-note">Barras en la misma escala. La variación compara unidades del mismo SKU con el período indicado.</small></section>'+
  '<footer>'+(x?'Zeta Software · Ventas por vendedor con IVA y artículos por cantidad · Guardado el '+date(x.saved.slice(0,10))+' a las '+x.saved.slice(11,19):'Para crear el primer informe, usá Subir datos y adjuntá las ventas por vendedor y por artículo de ambos meses.')+'</footer>'
  if($('#add-ref'))$('#add-ref').onclick=()=>{
   const f=$('#reference');f.reset()
@@ -103,6 +188,8 @@ function configure(){
  $('#prev legend').textContent='Cierre de '+month(prev)
  $('#ready').textContent=done?'✓ Cierre guardado de '+month(prev):old?'El corte anterior es parcial. Cargá el cierre completo.':''
  $('#current').textContent=month(m); f.version.value=cur?.id||0
+ f.counter.checked=!!cur?.counterConfirmed
+ f.days.value=''
  f.goal.value=cur?cur.goal/100:'';f.previousGoal.value=old?old.goal/100:''
  $('#hint').textContent=cur?'Meta inicial '+money(cur.initial)+'. Cambiar la vigente registra el reajuste.':'La primera meta guardada será la meta inicial.'
  for(const i of form.querySelectorAll('[type=file]'))i.value=''
@@ -110,7 +197,7 @@ function configure(){
 async function load(id){
  const r=await fetch('/api');if(r.status===401)return location.reload()
  if(!r.ok)throw Error('No se pudo consultar el historial.')
- const data=await r.json();rows=data.rows;today=data.today;catalog=data.catalog||{}
+ const data=await r.json();rows=data.rows;cuts=data.cuts||{};today=data.today;catalog=data.catalog||{}
  if(data.pending){$('#report').innerHTML='<article class="card empty"><div class="tag">CONFIGURACIÓN INICIAL</div><h2>Falta conectar la base de datos</h2><p>La carga de informes se habilitará cuando esté disponible el almacenamiento permanente.</p></article>';return}
  const select=$('#history');select.replaceChildren()
  for(const x of rows)select.add(new Option(date(x.cut)+' · #'+x.id,x.id))
@@ -120,7 +207,7 @@ async function load(id){
  }
  select.hidden=$('#print').hidden=$('#size').hidden=$('#download').hidden=!rows.length
  select.onchange=()=>render(select.value)
- $('#catalog-open').disabled=false;$('#open').disabled=false;render(select.value)
+ $('#present').disabled=false;$('#catalog-open').disabled=false;$('#open').disabled=false;render(select.value)
 }
 if(!login){
  $('#cancel-ref').onclick=()=>$('#compare-dialog').close()

@@ -97,3 +97,49 @@ class Test(unittest.TestCase):
                         payload['version']=2
                         self.assertEqual(c.post('/photos',data=payload).status_code,200)
                     self.assertEqual(c.get('/api').json()['catalog']['TEST02'],3)
+
+ def test_executive(self):
+    from unittest.mock import patch
+    def daily(month,count,total=600.90):
+        w=Workbook()
+        w.active.append(['Fecha','Total $'])
+        for day in range(1,count+1):w.active.append([date(2025,month,day),total if day==1 else 0])
+        b=io.BytesIO()
+        w.save(b)
+        return ('daily.xlsx',b.getvalue())
+    with tempfile.TemporaryDirectory() as td,patch.dict(os.environ,{'DB_FILE':td+'/metrics.db'}):
+        with TestClient(app.app) as c:
+            c.headers.update({'X-Total':'1'})
+            c.post('/login',data=dict(user='Vendedor',password='clave-de-prueba'))
+            form=dict(month='2025-02',goal='1000',previousGoal='950',version='0',days='6',counter='on')
+            payload=dict(files(7),daily=daily(2,7,123),priorDaily=daily(1,31))
+            def save():return c.post('/upload',data=form,files=payload)
+            self.assertEqual(save().status_code,422)
+            payload['daily']=daily(2,6)
+            self.assertEqual(save().status_code,422)
+            payload['daily']=daily(2,7)
+            form['days']='8'
+            self.assertEqual(save().status_code,422)
+            self.assertFalse(c.get('/api').json()['rows'])
+            form['days']='6'
+            x=save().json()
+            self.assertNotIn('units',x)
+            self.assertEqual(x['channels'],{'counter':60090})
+            self.assertEqual(x['days'],6)
+            self.assertEqual(sum(x['daily']),60090)
+            self.assertEqual(len(x['priorDaily']),31)
+            ref={'sales':('sales.xlsx',book('01',7,False)),'items':('items.xlsx',book('01',7,True))}
+            self.assertEqual(c.post('/comparison',data=dict(report=x['id'],goal='950'),files=ref).status_code,200)
+            data=c.get('/api').json()
+            self.assertEqual(data['cuts']['2025-01-07'],60090)
+            self.assertEqual(data['rows'][0]['sameUnits']['COD0'],'9')
+            self.assertEqual(data['rows'][0]['priorUnits']['COD0'],'9')
+            self.assertNotIn('units',data['rows'][0])
+            self.assertIn('Presentar informe',c.get('/').text)
+
+ def test_sku_history(self):
+    p=dict(id=1,cut='2025-01-31',goal=100,sales=120,top=[dict(code='A',qty='8')])
+    x=dict(id=2,cut='2025-02-07',goal=100,sales=90,parent=1,top=[dict(code='B',qty='5')])
+    self.assertIsNone(app.with_comparisons([x,p])[0]['priorUnits']['B'])
+    p['units']={'A':'8','B':'3'}
+    self.assertEqual(app.with_comparisons([x,p])[0]['priorUnits']['B'],'3')

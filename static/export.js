@@ -68,47 +68,96 @@ async function exportReport(x,p,scale){
  label('UYU',1026,72,23,'#a0e4f4',700,140,'right')
  label('Informe semanal',52,158,52,white,700)
  label('Corte al '+date(x.cut),1026,153,27,white,500,320,'right')
- steelCard(44,235,992,326,true)
- const ice='#c2f5ff' 
- mark('sales',78,260,30,ice);label('FACTURACIÓN CON IVA',120,285,22,ice)
- label(money(x.sales),78,365,63,white,700,550)
- mark('pie',657,260,30,ice);label('AVANCE',696,285,21,ice)
- label(pct(pctOf(x)),653,354,42,white,700,202)
+ const a=metrics(x,p)
+ steelCard(44,226,992,284,true)
+ const ice='#c2f5ff'
+ mark('sales',78,249,30,ice);label('FACTURACIÓN CON IVA',120,274,22,ice)
+ label(money(x.sales),78,351,60,white,700,550)
+ mark('pie',657,249,30,ice);label('AVANCE',696,274,21,ice)
+ label(pct(pctOf(x)),653,343,42,white,700,202)
  c.save();c.lineWidth=16
  const fraction=Math.max(0,Math.min(1,pctOf(x)))
- for(const [value,color] of [ [1,'#547584'],[fraction,'#58e5f5'] ]){
-  c.beginPath();c.arc(936,316,59,-Math.PI/2,Math.PI*(2*value-.5));c.strokeStyle=color;c.stroke()
+ for(const [value,color] of [[1,'#547584'],[fraction,'#58e5f5']]){
+  c.beginPath();c.arc(936,306,59,-Math.PI/2,Math.PI*(2*value-.5));c.strokeStyle=color;c.stroke()
  }
- c.restore();mark(fraction===1?'check':'goal',914,294,44,ice)
- bar(78,395,922,pctOf(x))
- mark('goal',78,439);label('Meta mensual',119,462,24,gray,500)
- mark(x.sales>=x.goal?'check':'gap',552,439)
- label(x.sales>x.goal?'Sobre la meta':'Por alcanzar',593,462,24,gray,500)
- label(money(x.goal),78,518,36,ink,700,440)
- label(money(Math.abs(x.goal-x.sales)),552,518,36,ink,700,438)
- steelCard(44,590,992,347)
- mark('compare',78,624,35);label('Avance al mismo día',125,652,35)
- mark(trend(ref?pctOf(x)-pctOf(ref):null),697,622,36);label(ref?points(pctOf(x)-pctOf(ref)):'—',1000,652,36,teal,700,260,'right')
+ c.restore();mark(fraction===1?'check':'goal',914,284,44,ice)
+ bar(78,386,922,pctOf(x))
+ if(x.sales<x.goal)box(540,408,478,90,'#fbe6ba',15)
+ mark('goal',78,414);label('Meta mensual',119,438,23,gray)
+ mark(x.sales>=x.goal?'check':'gap',560,414)
+ label(x.sales>x.goal?'Sobre la meta':'Por alcanzar',600,438,23,gray)
+ label(money(x.goal),78,483,35,ink,700,440)
+ label(money(Math.abs(x.goal-x.sales)),560,483,35,ink,700,438)
+ steelCard(44,523,992,91)
+ mark('now',72,538,25);label('MES TRANSCURRIDO',108,557,18,teal)
+ label(pct(a.elapsed)+'  ·  '+a.day+' de '+a.length+' días',72,594,27)
+ mark('sales',554,538,25)
+ label('PROMEDIO DIARIO  ·  '+a.days+(x.days?' DÍAS INFORMADOS':' DÍAS DE LUN A SÁB'),589,557,17,teal,700,425)
+ label(a.avg,554,594,27)
+ steelCard(44,628,992,263)
+ mark('compare',72,648,31);label('Avance al mismo día',116,674,30)
+ mark(trend(ref?pctOf(x)-pctOf(ref):null),707,645,33)
+ label(ref?points(pctOf(x)-pctOf(ref)):'—',1004,674,31,teal,700,250,'right')
  ;[ref,x].forEach((r,i)=>{
-  const l=78+474*i
-  mark(i?'now':'past',l,688,26);label(i?'MES DEL INFORME':'MES ANTERIOR',l+36,710,20,teal)
-  label(r?date(r.cut):x.compareCut?date(x.compareCut):'Sin fecha equivalente',l,747,25,gray,500,425)
-  label(r?pct(pctOf(r)):'—',l,804,41)
-  bar(l,825,438,r?pctOf(r):0,i?blue:'#577389')
-  label(r?money(r.sales)+' de '+money(r.goal):'Sin corte comparable',l,886,23,ink,500,435)
+  const l=72+482*i,cut=r?.cut||x.compareCut
+  mark(i?'now':'past',l,695,24)
+  label((i?'ACTUAL':'ANTERIOR')+(cut?'   /   '+date(cut):''),l+33,715,19,teal)
+  label(r?pct(pctOf(r)):'—',l,760,34)
+  bar(l,773,440,r?pctOf(r):0,i?blue:'#577389')
+  label(r?money(r.sales)+' de '+money(r.goal):a.prior!=null?money(a.prior)+' · Sin meta al corte':'Sin corte comparable',l,819,21,ink,500,441)
  })
+ label('Diferencia de facturación',72,866,22,gray)
+ label(a.diff==null?'Sin dato comparable':(a.diff>0?'+':'')+money(a.diff)+'     /     '+a.variation,1004,866,28,teal,700,604,'right')
  ;[['Variación de la meta',p?change(x.goal/p.goal-1):'—',p?money(p.goal)+' → '+money(x.goal):'Sin meta anterior'],['Reajuste del mes',x.goal===x.initial?'Sin variación':change(x.goal/x.initial-1),'Inicial '+money(x.initial)]].forEach(([title,value,detail],i)=>{
-  const l=44+508*i;steelCard(l,966,484,181)
-  mark(i?'adjust':trend(p?x.goal-p.goal:null),l+28,989);label(title,l+70,1014,26,gray);mark(i?trend(x.goal-x.initial):'goal',l+28,1045,34);label(value,l+74,1074,39,teal,700,384);label(detail,l+28,1118,21,ink,500,428)
+  const l=44+508*i;steelCard(l,905,484,130)
+  mark(i?'adjust':trend(p?x.goal-p.goal:null),l+22,917,27)
+  label(title,l+61,940,23,gray);label(value,l+22,983,34,teal,700,424);label(detail,l+22,1016,20,ink,500,435)
  })
- mark('chart',48,1183,38);label('Los 4 artículos más vendidos',100,1215,37)
+ steelCard(44,1049,484,252)
+ label('Acumulado por día de corte',64,1084,24)
+ label(a.conflict?'● Anterior (cortes)':'● Anterior',65,1114,19,'#926020')
+ label('● Actual',288,1114,19,teal)
+ const {max,min,last}=bounds(a.series)
+ const X=d=>160+(d-1)*340/(last-1),Y=v=>1135+121*(max-v)/(max-min)
+ for(const v of [max,(max+min)/2,min]){
+  box(158,Y(v),345,1,'#a7c1cd',0)
+  label((v/100).toLocaleString('es-UY',{notation:'compact',maximumFractionDigits:1}),149,Y(v)+6,17,gray,500,89,'right')
+ }
+ for(const d of new Set([1,Math.ceil(last/2),last]))label(d,X(d),1285,18,gray,600,36,'center')
+ a.series.forEach((data,i)=>{
+  c.save();c.strokeStyle=c.fillStyle=i?teal:'#926020';c.lineWidth=3
+  c.setLineDash(i?[]:[6,4]);c.beginPath()
+  data.forEach(([d,v],j)=>j?c.lineTo(X(d),Y(v)):c.moveTo(X(d),Y(v)))
+  c.stroke()
+  for(const [d,v] of data){c.beginPath();c.arc(X(d),Y(v),i?4:6,0,Math.PI*2);c.fill()}
+  c.restore()
+ })
+ steelCard(552,1049,484,252)
+ label('Participación por canal',573,1084,24)
+ if(!a.channels.length)label('Sin desglose en este corte',574,1176,22,gray)
+ let start=-Math.PI/2
+ a.channels.forEach((ch,i)=>{
+  const share=a.valid?ch.value/x.sales:0,y=1120+i*32
+  if(share>0){
+   c.save();c.lineWidth=18;c.strokeStyle=ch.color;c.beginPath()
+   const end=start+share*Math.PI*2
+   c.arc(621,1190,45,start,end);c.stroke();c.restore();start=end
+  }
+  const left=a.valid?690:575
+  box(left,y-14,12,12,ch.color,6)
+  label(ch.name,left+18,y,18,ink,600,111)
+  label(money(ch.value),932,y,17,gray,600,109,'right')
+  label(a.valid?pct(share):'—',1021,y,17,ink,700,83,'right')
+ })
+ mark('chart',48,1317,31);label('Los 4 artículos más vendidos',97,1344,31)
+ const scaleQty=Math.max(Number(p?.top[0]?.qty||0),Number(x.top[0]?.qty||0))||1
  ;[p,x].forEach((r,i)=>{
   const l=44+i*508
-  steelCard(l,1245,484,556)
-  mark(i?'now':'past',l+24,1268,26);label(i?'MES DEL INFORME':'MES ANTERIOR',l+60,1291,20,teal)
-  label(r?'Hasta '+date(r.cut)+' · Unidades netas':'Sin corte anterior',l+24,1330,21,gray,500,435)
+  steelCard(l,1362,484,485)
+  mark(i?'now':'past',l+24,1375,24);label(i?'MES DEL INFORME':'MES ANTERIOR',l+60,1395,19,teal)
+  label(r?'Hasta '+date(r.cut)+' · Unidades netas':'Sin corte anterior',l+24,1424,19,gray,500,435)
   for(let j=0;j<4;j++){
-   const v=r?.top[j],y=1386+j*107
+   const v=r?.top[j],y=1466+j*98
    const img=v&&pictures.get(photoId(v.code))
    if(img){
     box(l+14,y-30,90,90,'#c1dbe3',14)
@@ -118,7 +167,8 @@ async function exportReport(x,p,scale){
     c.drawImage(img,l+59-img.width*k/2,y+15-img.height*k/2,img.width*k,img.height*k)
    }
    const offset=img?112:24
-   label('0'+(j+1),l+offset,y,19,teal)
+   box(l+offset,y-20,26,26,['#fac658','#c1ced6','#e5aa82','#d3e9ef'][j],13)
+   label(j+1,l+offset+13,y,18,ink,700,22,'center')
    label(v?v.code:'—',l+offset+36,y,22,ink,700,img?186:260)
    const quantity=v?Number(v.qty).toLocaleString('es-UY'):'—'
    label(quantity,l+458,y,25,teal,700,88,'right')
@@ -130,12 +180,14 @@ async function exportReport(x,p,scale){
     while(c.measureText(name+'…').width>458-offset)name=name.slice(0,-1)
     name+='…'
    }
-   label(name,l+offset,y+33,20,gray,400,458-offset)
-   bar(l+offset,y+52,458-offset,v?Number(v.qty)/Number(r.top[0].qty):0)
+   label(name,l+offset,y+24,19,gray,400,458-offset)
+   if(i&&v)label(skuChange(x,v),l+offset,y+46,17,teal,600,458-offset)
+   box(l+offset,y+55,458-offset,6,pale,3)
+   if(v)box(l+offset,y+55,(458-offset)*Number(v.qty)/scaleQty,6,blue,3)
   }
  })
- label('Zeta Software   /   Informe #'+x.id,48,1868,21,gray)
- label('pp = puntos porcentuales',1030,1868,21,gray,500,480,'right')
+ label('Zeta Software   /   Informe #'+x.id,48,1890,20,gray)
+ label('pp = puntos porcentuales',1030,1890,20,gray,500,480,'right')
  canvas.toBlob(blob=>{
   if(!blob){$('#error').textContent='No se pudo generar la imagen.';return}
   const a=document.createElement('a')

@@ -11,7 +11,7 @@ from fastapi import FastAPI, Request, HTTPException, Depends, Form
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
-from zeta import pair,number,parse
+from zeta import pair,number,parse,daily_totals
 load_dotenv()
 url=os.getenv('DATABASE_URL')
 prod=bool(os.getenv('RENDER') or os.getenv('PRODUCTION'))
@@ -136,7 +136,10 @@ def dashboard():
     with db() as q:
         rows=[dict(json.loads(s),id=i) for i,s in q("SELECT id,datos FROM total_informes WHERE substr(mes,1,5)<>'foto:' ORDER BY mes DESC,id DESC").fetchall()]
         catalog=photo_index(q)
-    return dict(today=str(today()),rows=with_comparisons(rows),catalog=catalog)
+    cuts={}
+    for r in sorted(rows,key=lambda row:row['id']):
+        cuts[r['cut']]=r['sales']
+    return dict(today=str(today()),rows=with_comparisons(rows),catalog=catalog,cuts=cuts)
 
 def matching_cut(cut):
     current=date.fromisoformat(cut)
@@ -146,15 +149,26 @@ def matching_cut(cut):
 def with_comparisons(records):
     by_day={}
     reports=[]
+    by_id={r["id"]:r for r in records}
+    sources={}
     for row in sorted(records,key=lambda x:x['id']):
+        sources[row['cut']]=row
         by_day[row['cut']]=dict(cut=row['cut'],goal=row['goal'],sales=row['sales'])
     for row in records:
         if row.get('reference'):continue
         target=matching_cut(row['cut'])
-        reports.append(dict(row,compareCut=target,comparison=by_day.get(target)))
+        report=dict(row,compareCut=target,comparison=by_day.get(target))
+        report.pop('units',None)
+        parent=by_id.get(row.get('parent'))
+        same=sources.get(target)
+        for key,base in [('sameUnits',same),('priorUnits',parent)]:
+            if not base:continue
+            known=base.get('units') or {v['code']:v['qty'] for v in base.get('top',[])}
+            report[key]={v['code']:known.get(v['code']) for v in row.get('top',[])}
+        reports.append(report)
     return reports
 
-def add_reference(report_id,goal,data):
+def add_reference(report_id,goal,data,items=None):
     dates,cents,_=parse(data,False)
     goal=int(number(goal)*100)
     if goal<=0:raise ValueError('La meta vigente al corte debe ser positiva.')
@@ -170,25 +184,41 @@ def add_reference(report_id,goal,data):
         for (raw,) in q('SELECT datos FROM total_informes WHERE mes IN (?,?)',m,'ref:'+m).fetchall():
             if json.loads(raw)['cut']==target:raise ValueError('Ya hay un corte para esa fecha. Actualizá la página.')
         record=dict(reference=True,cut=target,goal=goal,sales=cents,saved=datetime.now(zone).isoformat(timespec='seconds'))
+        if items:
+            period,_,skus=parse(items,True)
+            if period!=dates:raise ValueError('Las fechas de artículos no coinciden con la comparación.')
+            record['units']={k:str(v['qty']) for k,v in skus.items()}
         q('INSERT INTO total_informes(mes,datos) VALUES(?,?)','ref:'+m,json.dumps(record))
     return {'id':report_id}
 
 @app.post('/comparison',dependencies=[Depends(auth)])
 async def comparison(req:Request):
     try:
-        async with req.form(max_files=1,max_fields=3) as form:
+        async with req.form(max_files=2,max_fields=3) as form:
             f=form.get('sales')
             if not getattr(f,'filename',None):raise ValueError('Seleccioná Ventas por Vendedor.')
-            return await run_in_threadpool(add_reference,int(form.get('report','0')),form.get('goal',''),await f.read(10485761))
+            items=form.get('items')
+            raw=await items.read(10485761) if getattr(items,'filename',None) else None
+            return await run_in_threadpool(add_reference,int(form.get('report','0')),form.get('goal',''),await f.read(10485761),raw)
     except ValueError as e:raise HTTPException(422,str(e))
 
-def save(m,form,files):
+def save(m,form,files,daily=None,prior_daily=None):
     now=today()
     first=date.fromisoformat(m+'-01')
     if first>now or first.year<2000:raise ValueError('Revisá el mes seleccionado.')
     prev=previous(m)
     current=pair(*files[:2],m,False,now)
     prior=pair(*files[2:],prev,True,now) if all(files[2:]) else None
+    if daily:current['daily']=daily_totals(daily,current['cut'],current['sales'])
+    if form.get('days'):
+        days=int(form['days'])
+        if not 1<=days<=int(current['cut'][-2:]):raise ValueError('Revisá la cantidad de días operativos al corte.')
+        current['days']=days
+    for report in (current,prior):
+        if report and form.get('counter')=='on':
+            ch=report['channels']
+            ch['counter']=ch.get('counter',0)+ch.pop('sellers',0)
+            report['counterConfirmed']=True
     with db() as q:
         if url:q('SELECT pg_advisory_xact_lock(2596190, 174)')
         else:q('BEGIN IMMEDIATE')
@@ -197,7 +227,10 @@ def save(m,form,files):
             if goal<=0:raise ValueError('La meta debe ser positiva.')
             if old and x['cut']<old['cut']:raise ValueError('El corte es anterior al último guardado.')
             x.update(goal=goal,initial=old['initial'] if old else goal,parent=parent)
-            if old and all(old[k]==v for k,v in x.items()):return old
+            if old and x['cut']==old['cut']:
+                if x['sales']==old['sales'] and 'daily' in old:x.setdefault('daily',old['daily'])
+                if 'days' in old:x.setdefault('days',old['days'])
+            if old and all(old.get(k)==v for k,v in x.items()):return old
             x['saved']=datetime.now(zone).isoformat(timespec='seconds')
             q('INSERT INTO total_informes(mes,datos) VALUES(?,?)',x['month'],json.dumps(x,ensure_ascii=False))
             return latest(q,x['month'])
@@ -208,17 +241,22 @@ def save(m,form,files):
             if not prior:raise ValueError('Falta el cierre del mes anterior.')
             old=store(prior,old,'previousGoal',old['parent'] if old else None)
         elif prior:raise ValueError('Ya existe un cierre anterior. Actualizá la página.')
-        return store(current,cur,'goal',old['id'])
+        if prior_daily:
+            current['priorDaily']=daily_totals(prior_daily,old['cut'],old['sales'])
+        elif cur and 'priorDaily' in cur:current['priorDaily']=cur['priorDaily']
+        result=store(current,cur,'goal',old['id'])
+        result.pop('units',None)
+        return result
 
 @app.post('/upload',dependencies=[Depends(auth)])
 async def upload(req:Request):
     try:
-        async with req.form(max_files=4,max_fields=8) as form:
+        async with req.form(max_files=6,max_fields=10) as form:
             files=[]
-            for k in ['sales','items','previousSales','previousItems']:
+            for k in ['sales','items','previousSales','previousItems','daily','priorDaily']:
                 f=form.get(k)
                 files.append(await f.read(10485761) if getattr(f,'filename',None) else b'')
-            return await run_in_threadpool(save,form.get('month',''),form,files)
+            return await run_in_threadpool(save,form.get('month',''),form,files[:4],*files[4:])
     except ValueError as e:raise HTTPException(422,str(e))
 
 # Photos use a separate prefix in the append-only store. Reports never include image bytes.

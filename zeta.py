@@ -38,7 +38,7 @@ def read(data):
     except Exception:
         raise ValueError('Excel inválido o demasiado grande. Usá el XLSX o XLS original de Zeta.')
 
-def parse(data, items):
+def parse(data, items, channels=None):
     rows=read(data)
     title=' '.join(norm(v) for r in rows[:4] for v in r)
     kind='ARTICULO' if items else 'VENDEDOR'
@@ -63,7 +63,18 @@ def parse(data, items):
             if items and sum(v['qty'] for v in skus.values())!=number(d['CANTIDAD']):
                 raise ValueError('La suma de unidades difiere del total de Zeta.')
             break
-        total+=number(raw)
+        amount=number(raw)
+        total+=amount
+        if not items and channels is not None:
+            name=' '.join(norm(d['NOMBRE']).split())
+            if name in ('MERCADO LIBRE PASO DE LA ARENA','MERCADO LIBRE','MELI','MELI PDLA'):
+                key='ml'
+            elif name=='DISTRIBUCION':key='dist'
+            elif name=='MOSTRADOR':key='counter'
+            elif 'IMPORTADORES' in name or 'TIENDA OFICIAL' in name:key='official'
+            elif 'MERCADO LIBRE' in name or not name or name=='SIN VENDEDOR':key='other'
+            else:key='sellers'
+            channels[key]=channels.get(key,0)+int(amount*100)
         if items:
             code=str(d[kind] or '').strip().upper()
             if not code:raise ValueError(f'Falta el SKU en la fila {j}.')
@@ -73,7 +84,8 @@ def parse(data, items):
     return dates,int(total*100),skus
 
 def pair(sales,products,month,complete,today):
-    dates,cents,_=parse(sales,False)
+    channels={}
+    dates,cents,_=parse(sales,False,channels)
     other,_,skus=parse(products,True)
     if dates!=other:raise ValueError('Las dos planillas deben tener las mismas fechas.')
     a,b=dates
@@ -82,4 +94,27 @@ def pair(sales,products,month,complete,today):
     if complete and b.day!=calendar.monthrange(b.year,b.month)[1]:
         raise ValueError('El mes anterior debe incluir hasta el último día calendario.')
     best=sorted((v for v in skus.values() if v['qty']>0),key=lambda v:(-v['qty'],v['code']))[:4]
-    return dict(month=month,cut=b.isoformat(),sales=cents,top=[dict(x,qty=str(x['qty'])) for x in best])
+    return dict(month=month,cut=b.isoformat(),sales=cents,channels=channels,units={k:str(v['qty']) for k,v in skus.items()},top=[dict(x,qty=str(x['qty'])) for x in best])
+
+def daily_totals(data,cut,sales):
+    rows=read(data)
+    end=date.fromisoformat(cut)
+    values={}
+    for i,row in enumerate(rows[:20]):
+        h=list(map(norm,row))
+        if 'FECHA' in h and 'TOTAL $' in h:break
+    else:raise ValueError('El detalle diario necesita las columnas Fecha y Total $.')
+    for row in rows[i+1:]:
+        d=dict(zip(h,row))
+        day=d.get('FECHA')
+        if not day and d.get('TOTAL $') in ('',None):continue
+        if isinstance(day,datetime):day=day.date()
+        if not isinstance(day,date):
+            try:day=datetime.strptime(str(day).strip(),'%d/%m/%Y').date()
+            except ValueError:raise ValueError('Usá fechas DD/MM/AAAA en el detalle diario.')
+        if not end.replace(day=1)<=day<=end or day.day in values:
+            raise ValueError('El detalle diario tiene fechas repetidas o fuera del período.')
+        values[day.day]=int(number(d.get('TOTAL $'))*100)
+    if len(values)!=end.day:raise ValueError('Faltan días en el detalle diario. Incluí ceros para días sin ventas.')
+    if sum(values.values())!=sales:raise ValueError('El detalle diario no coincide con la facturación con IVA.')
+    return [values[d] for d in range(1,end.day+1)]
