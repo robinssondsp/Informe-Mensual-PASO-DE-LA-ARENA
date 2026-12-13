@@ -58,16 +58,16 @@ body:not(.login) nav,body:not(.login) main{width:min(1080px,94%)}
 @media print{.product.has-photo{grid-template-columns:22px 54px 1fr auto}.product .frame{display:grid;width:52px;height:52px;padding:2px}.frame span{display:none}}
 
 /* Acceso y cabecera */
-.login{min-height:100svh;background:#14464e url(/static/wide.webp) left 64%/cover no-repeat}
-.login main{margin:0 5vw 0 auto;width:min(40vw,410px)}
+.login{min-height:100svh;background:#14464e url(/static/wide.webp?v=7) 43% 64%/cover no-repeat}
+.login main{margin:0 3vw 0 auto;width:min(34vw,410px)}
 .login .card{background:#ffffffed;box-shadow:0 18px 52px #071d2e47;border:1px solid #fff;border-radius:22px}
 .login .brand{margin-bottom:8px;color:#00758b}
 .login .tag{letter-spacing:.7px;font-size:13px}
 .login form>button{width:100%;background:#006f83}
-@media (max-aspect-ratio:11/10),(max-width:720px){
- .login{background-image:url(/static/mobile.webp);background-position:45% 65%;align-items:start}
- .login main{width:min(89%,370px);margin:clamp(0px,calc(35svh - 185px),18svh) auto 0}
- .login .card{padding:20px 24px}.login .brand{font-size:31px}.login h1{margin:5px 0 14px;font-size:23px}.login input{font-size:16px}
+@media (max-aspect-ratio:7/5),(max-width:720px){
+ .login{background-image:url(/static/mobile.webp?v=7);background-position:56% 50%;min-height:max(100svh,660px);align-items:start}
+ .login main{width:min(89%,370px);margin:clamp(12px,calc(45svh - 310px),14svh) auto 0;padding:0}
+ .login .card{padding:16px 22px}.login label{margin:6px 0}.login form>button{margin-top:10px}.login .brand{font-size:31px}.login h1{margin:5px 0 14px;font-size:23px}.login input{font-size:16px}
 }
 header{background:repeating-linear-gradient(0deg,#fff1 0 1px,transparent 1px 3px,#001c3020 3px 4px,transparent 4px 7px),linear-gradient(113deg,#0b3043 5%,#08788b 46%,#12455c 69%,#268ea4 69% 70%,#123e53 70% 71%,#83d8e4 71% 71.3%,#10374d 71.3%);border-bottom:4px solid #32bed0}
 nav .brand{font-size:34px}nav span{font-size:18px}nav button.plain{background:#083448cc}
@@ -85,3 +85,10 @@ nav .brand{font-size:34px}nav span{font-size:18px}nav button.plain{background:#0
 .comp-col:first-child .tag .symbol{color:#425d73;background:#edf1f5}
 @media(max-width:760px){nav span{font-size:13px}nav .brand{font-size:24px}nav button{flex:none}.runway{grid-template-columns:74px 1fr;gap:12px}.runway b{font-size:21px}.runway strong{font-size:15px}.quantity{flex-direction:column;gap:0}.product strong.quantity{font-size:16px}}
 @media print{.runway{grid-template-columns:66px 1fr;margin:7px 0}.runway b{font-size:18px}.tag .symbol{width:20px;height:20px;padding:2px}.stat .number{margin:4px 0}.card{padding:9px}.heading{margin-top:8px}.product.has-photo{min-height:54px;gap:5px}.product strong.quantity{font-size:15px}.product small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.product .frame{height:46px;width:46px}.comparison .duo{margin:5px 0}footer{margin:8px 0}.tag{letter-spacing:.5px}}
+@media(min-aspect-ratio:7/5) and (min-width:721px) and (max-width:1000px){
+ .login .card{padding:20px}.login h1{font-size:21px}
+}
+@media(max-aspect-ratio:7/5) and (min-aspect-ratio:4/5) and (min-width:721px){
+ .login{background-image:url(/static/wide.webp?v=7);background-position:50% 60%}
+ .login main{width:min(37vw,370px);margin:auto 2vw auto auto}
+}
