@@ -19,28 +19,36 @@ form.onsubmit=async e=>{
   const x=await r.json();await load(x.id);$('dialog').close()
  }catch(e){error.textContent=e.message}finally{b.disabled=false;b.textContent=login?'Ingresar →':'Guardar corte'}
 }
-function ranking(x,label){
- return '<article class="card"><div class="tag">'+label+'</div><h2>'+month(x.month)+'</h2><small>Del 01 al '+date(x.cut)+' · Unidades netas</small>'+
- (x.top.map((v,i)=>'<div class="product"><b>0'+(i+1)+'</b><div><strong>'+safe(v.code)+'</strong><small>'+safe(v.name)+'</small><progress max="'+Number(x.top[0].qty)+'" value="'+Number(v.qty)+'"></progress></div><strong>'+Number(v.qty).toLocaleString('es-UY')+'</strong></div>').join('')||'<p>Sin unidades positivas</p>')+'</article>'
+function previousMonth(m){
+ const d=new Date(m+'-01T12:00:00')
+ d.setDate(0)
+ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')
+}
+function ranking(x,label,m){
+ const list=x?x.top.map((v,i)=>'<div class="product"><b>0'+(i+1)+'</b><div><strong>'+safe(v.code)+'</strong><small>'+safe(v.name)+'</small><progress max="'+Number(x.top[0].qty)+'" value="'+Number(v.qty)+'"></progress></div><strong>'+Number(v.qty).toLocaleString('es-UY')+'</strong></div>').join('')||'<p>Sin unidades positivas</p>':
+ [1,2,3,4].map(i=>'<div class="product placeholder"><b>0'+i+'</b><span></span><strong>—</strong></div>').join('')
+ return '<article class="card"><div class="tag">'+label+'</div><h2>'+month(m)+'</h2><small>'+(x?'Del 01 al '+date(x.cut)+' · Unidades netas':'Sin datos de artículos')+'</small>'+list+'</article>'
 }
 function render(id){
  const x=rows.find(v=>v.id==id), p=rows.find(v=>v.id===x?.parent)
- if(!x){$('#report').innerHTML='<article class="card empty"><div class="tag">PRIMER INFORME</div><h2>Cargá tus ventas para comenzar</h2><p>Necesitás las ventas por vendedor y por artículo del mes anterior y del mes en curso.</p><button id="start">Subir datos</button></article>';$('#start').onclick=()=>$('#open').click();return}
- const adj=x.goal/x.initial-1,ratio=x.sales/x.goal,delta=x.goal-x.sales
- const kpi=(a,b,c)=>'<article class="card stat"><div class="tag">'+a+'</div><div class="number">'+b+'</div><small>'+c+'</small></article>'
- $('#report').innerHTML='<h2>'+month(x.month)+' · Corte al '+date(x.cut)+'</h2><div class="grid">'+
- kpi('FACTURACIÓN CON IVA',money(x.sales),'Acumulado desde el día 1')+kpi('META MENSUAL',money(x.goal),'Objetivo vigente')+
- kpi(delta>=0?'POR ALCANZAR':'SOBRE LA META',money(Math.abs(delta)),delta>0?'Saldo hasta la meta':'Meta alcanzada')+'</div>'+
- '<article class="card runway"><div class="line"><strong>Avance mensual</strong><b>'+pct(ratio)+'</b></div><progress max="1" value="'+Math.max(0,ratio)+'"></progress><div class="line"><small>0 %</small><small>100 %</small></div></article>'+
- '<div class="duo">'+(p? kpi('META FRENTE A '+month(p.month).toUpperCase(),change(x.goal/p.goal-1),money(p.goal)+' → '+money(x.goal)):'')+
- kpi('REAJUSTE DEL MES',adj?change(adj):'Sin variación','Meta inicial '+money(x.initial)+' · Diferencia '+money(x.goal-x.initial))+'</div>'+
- '<h2 class="heading">Los 4 artículos más vendidos</h2><div class="duo">'+(p?ranking(p,'MES ANTERIOR'):'')+ranking(x,'MES DEL INFORME')+'</div>'+
- '<footer>Zeta Software · Ventas por vendedor con IVA y artículos por cantidad · Guardado el '+date(x.saved.slice(0,10))+' a las '+x.saved.slice(11,19)+'</footer>'
+ const m=x?.month||today.slice(0,7), prev=p?.month||previousMonth(m)
+ const adj=x?x.goal/x.initial-1:null,ratio=x?x.sales/x.goal:null,delta=x?x.goal-x.sales:null
+ const kpi=(a,b,c)=>'<article class="card stat"><div class="tag">'+a+'</div><div class="number">'+(b??'—')+'</div><small>'+c+'</small></article>'
+ $('#report').innerHTML='<h2>'+month(m)+(x?' · Corte al '+date(x.cut):' · Sin datos cargados')+'</h2><div class="grid">'+
+ kpi('FACTURACIÓN CON IVA',x?money(x.sales):null,'Acumulado desde el día 1')+kpi('META MENSUAL',x?money(x.goal):null,'Objetivo vigente')+
+ kpi(x&&delta<0?'SOBRE LA META':'POR ALCANZAR',x?money(Math.abs(delta)):null,x&&delta<=0?'Meta alcanzada':'Saldo hasta la meta')+'</div>'+
+ '<article class="card runway"><div class="line"><strong>Avance mensual</strong><b>'+(x?pct(ratio):'—')+'</b></div>'+
+ (x?'<progress aria-label="Avance mensual" max="1" value="'+Math.max(0,ratio)+'"></progress>':'<div class="empty-track"></div>')+
+ '<div class="line"><small>0 %</small><small>100 %</small></div></article>'+
+ '<div class="duo">'+kpi('META FRENTE A '+month(prev).toUpperCase(),p?change(x.goal/p.goal-1):null,p?money(p.goal)+' → '+money(x.goal):'Sin comparación disponible')+
+ kpi('REAJUSTE DEL MES',x?(adj?change(adj):'Sin variación'):null,x?'Meta inicial '+money(x.initial)+' · Diferencia '+money(x.goal-x.initial):'Meta inicial y diferencia')+'</div>'+
+ '<h2 class="heading">Los 4 artículos más vendidos</h2><div class="duo">'+ranking(p,'MES ANTERIOR',prev)+ranking(x,'MES DEL INFORME',m)+'</div>'+
+ '<footer>'+(x?'Zeta Software · Ventas por vendedor con IVA y artículos por cantidad · Guardado el '+date(x.saved.slice(0,10))+' a las '+x.saved.slice(11,19):'Para crear el primer informe, usá Subir datos y adjuntá las ventas por vendedor y por artículo de ambos meses.')+'</footer>'
 }
 function configure(){
  const f=form.elements,m=f.month.value;if(!m)return
  const d=new Date(m+'-01T12:00:00');d.setDate(0)
- const prev=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')
+ const prev=previousMonth(m)
  const old=rows.find(x=>x.month===prev),cur=rows.find(x=>x.month===m)
  const done=old&&Number(old.cut.slice(-2))===d.getDate()
  $('#prev').disabled=$('#prev').hidden=!!done
@@ -58,7 +66,10 @@ async function load(id){
  if(data.pending){$('#report').innerHTML='<article class="card empty"><div class="tag">CONFIGURACIÓN INICIAL</div><h2>Falta conectar la base de datos</h2><p>La carga de informes se habilitará cuando esté disponible el almacenamiento permanente.</p></article>';return}
  const select=$('#history');select.replaceChildren()
  for(const x of rows)select.add(new Option(date(x.cut)+' · #'+x.id,x.id))
- if(id)select.value=id
+ if(rows.length){
+  const last=rows.reduce((a,b)=>a.id>b.id?a:b)
+  select.value=String(id??last.id)
+ }
  select.hidden=$('#print').hidden=!rows.length
  select.onchange=()=>render(select.value)
  $('#open').disabled=false;render(select.value)

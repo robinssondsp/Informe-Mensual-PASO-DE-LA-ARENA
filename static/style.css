@@ -21,3 +21,8 @@ dialog{width:min(620px,95%);max-height:92dvh;color:inherit}dialog::backdrop{back
 #toggle-password:hover{background:#eaf6fa}
 #toggle-password:focus-visible{outline:2px solid var(--teal);outline-offset:-3px}
 #password[type=password]+button .eye-open,#password[type=text]+button .eye-closed{display:none}
+
+.empty-track,.placeholder span{background:#e7f0f4;border-radius:10px}
+.empty-track{height:12px;margin:12px 0 8px}
+.product.placeholder{align-items:center;color:var(--muted)}
+.placeholder span{height:5px}
