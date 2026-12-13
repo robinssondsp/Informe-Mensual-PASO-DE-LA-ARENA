@@ -25,7 +25,7 @@ def db():
     if pending:raise HTTPException(503,'Falta conectar la base de datos.')
     if url:
         import psycopg
-        opts={'sslmode':'require'}
+        opts={'sslmode':'require','options':'-c search_path=informes'}
         if os.getenv('PGSSLROOTCERT'):opts.update(sslmode='verify-full',sslrootcert=os.environ['PGSSLROOTCERT'])
         con=psycopg.connect(url,connect_timeout=10,**opts)
     else:con=sqlite3.connect(os.getenv('DB_FILE','ventas.db'),timeout=10)
@@ -40,8 +40,16 @@ async def lifespan(app):
         yield
         return
     with db() as q:
-        q('CREATE TABLE IF NOT EXISTS total_informes (id '+('BIGSERIAL' if url else 'INTEGER')+' PRIMARY KEY, mes TEXT NOT NULL, datos TEXT NOT NULL)')
-        q('CREATE INDEX IF NOT EXISTS informes_mes ON total_informes(mes,id)')
+        if url:
+            ready=q("""SELECT current_database()='total_informes'
+                       AND has_table_privilege(current_user,'informes.total_informes','SELECT')
+                       AND has_table_privilege(current_user,'informes.total_informes','INSERT')
+                       AND has_sequence_privilege(current_user,'informes.total_informes_id_seq','USAGE')""").fetchone()
+            if not ready[0]:raise RuntimeError('Revisar base de informes y permisos')
+            q('SELECT id,mes,datos FROM total_informes LIMIT 0')
+        else:
+            q('CREATE TABLE IF NOT EXISTS total_informes (id INTEGER PRIMARY KEY, mes TEXT NOT NULL, datos TEXT NOT NULL)')
+            q('CREATE INDEX IF NOT EXISTS informes_mes ON total_informes(mes,id)')
     yield
 app=FastAPI(lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url=None)
 app.mount('/static',StaticFiles(directory='static'))
@@ -94,8 +102,8 @@ def index(req:Request):
 @app.get('/health')
 def health():
     if pending:return {'ok':True,'storage':False}
-    with db() as q:q('SELECT 1')
-    return {'ok':True}
+    with db() as q:q('SELECT id FROM total_informes LIMIT 0')
+    return {'ok':True,'storage':True}
 
 def previous(m):return (date.fromisoformat(m+'-01')-timedelta(days=1)).strftime('%Y-%m')
 def latest(q,m):
@@ -120,7 +128,7 @@ def save(m,form,files):
     current=pair(*files[:2],m,False,now)
     prior=pair(*files[2:],prev,True,now) if all(files[2:]) else None
     with db() as q:
-        if url:q('LOCK TABLE total_informes IN SHARE ROW EXCLUSIVE MODE')
+        if url:q('SELECT pg_advisory_xact_lock(2596190, 174)')
         else:q('BEGIN IMMEDIATE')
         def store(x,old,field,parent):
             goal=int(number(form.get(field,''))*100)
