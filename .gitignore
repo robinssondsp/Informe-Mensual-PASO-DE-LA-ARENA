@@ -1,0 +1,9 @@
+.env*
+*.db*
+*.xlsx
+*.xls
+*.pem
+*.crt
+.venv/
+__pycache__/
+*.pyc
