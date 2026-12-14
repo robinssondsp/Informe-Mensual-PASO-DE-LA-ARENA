@@ -60,10 +60,19 @@ body:not(.login) nav,body:not(.login) main{width:min(1080px,94%)}
 /* Acceso y cabecera */
 .login{min-height:100svh;background:#14464e url(/static/wide.webp?v=9) 23% 64%/cover no-repeat}
 .login main{margin:0 3vw 0 auto;width:min(31vw,410px)}
-.login .card{background:rgba(255,255,255,.66);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);box-shadow:0 18px 52px #071d2e47;border:1px solid #ffffffac;border-radius:22px}
-.login .brand{margin-bottom:8px;color:#004759}
-.login .tag{color:#073949}
-.login label{font-weight:750;color:#082d3d}
+.login .card{
+ background:rgba(8,39,49,.065);
+ -webkit-backdrop-filter:blur(1px);backdrop-filter:blur(1px);
+ border:1px solid #ffffff52;border-radius:22px;
+ box-shadow:inset 0 1px 0 #ffffff29,0 10px 32px #031c2926
+}
+.login .brand{margin-bottom:8px}
+.login label{font-weight:750}
+.login .card :is(.brand,.tag,h1,label){
+ color:white;text-shadow:0 1px 2px #031e28,0 0 4px #031e28,0 2px 10px #031e28ce
+}
+.login .shop-icon{filter:drop-shadow(0 1px 2px #031e28)}
+.login input{text-shadow:none}
 .login input{min-height:46px;background:#fff;border:2px solid #08758a;color:#082d3d;font-weight:600;font-size:16px;box-shadow:0 2px 6px #062d4226}
 .login input:focus{outline:3px solid #00a7c666;outline-offset:2px;border-color:#00465c}
 .login #toggle-password{inset:2px 2px 2px auto}
