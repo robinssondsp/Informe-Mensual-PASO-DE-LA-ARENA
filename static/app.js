@@ -205,8 +205,8 @@ function render(id){
  kpi(trend(a.diff),'VARIACIÓN DE FACTURACIÓN',a.variation,a.prior!=null&&a.prior<=0?'Base anterior no positiva':'Respecto al mismo día del mes anterior')+'</div><div class="duo">'+kpi(trend(p?x.goal-p.goal:null),'META FRENTE A '+month(prev).toUpperCase(),p?change(x.goal/p.goal-1):null,p?icon('past')+' '+money(p.goal)+' → '+icon('goal')+' '+money(x.goal):'Sin comparación disponible')+
  kpi('adjust','REAJUSTE DEL MES',x?(adj?change(adj):'Sin variación'):null,x?icon('goal')+' Inicial '+money(x.initial)+' · '+icon(trend(adj))+' Diferencia '+money(x.goal-x.initial):'Meta inicial y diferencia')+'</div></section>'+
  '<section class="slide">'+analytics(x,a)+'</section>'+sellerSection(x)+'<section class="slide ranking">'+
- '<h2 class="heading">'+icon('chart')+'Los 4 artículos más vendidos</h2><div class="duo">'+ranking(p,'MES ANTERIOR',prev,scale,false)+ranking(x,'MES DEL INFORME',m,scale,true)+'</div><small class="rank-note">Barras en la misma escala. La variación compara unidades del mismo SKU con el período indicado.</small></section>'+
- '<footer>'+(x?'Zeta Software · Ventas por vendedor con IVA y artículos por cantidad · Guardado el '+date(x.saved.slice(0,10))+' a las '+x.saved.slice(11,19):'Para crear el primer informe, usá Subir datos y adjuntá las ventas por vendedor y por artículo de ambos meses.')+'</footer>'
+ '<h2 class="heading">'+icon('chart')+'Los 4 artículos más vendidos</h2><div class="duo">'+ranking(p,'MES ANTERIOR',prev,scale,false)+ranking(x,'MES DEL INFORME',m,scale,true)+'</div></section>'+
+ '<footer class="sales-note">Para mejorar la facturación, aplicá las buenas prácticas de vendedor de tienda indicadas en los talleres de capacitación y estrategias comerciales.</footer>'
  bindSellers(x)
  if($('#add-ref'))$('#add-ref').onclick=()=>{
   const f=$('#reference');f.reset()
