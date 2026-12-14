@@ -127,8 +127,9 @@ async function exportReport(x,p,scale,page=null){
  c.restore();mark(fraction===1?'check':'goal',115,280,50,ice)
  label('AVANCE MENSUAL',235,276,26,ice,700,310)
  label(pct(pctOf(x)),230,354,78,white,700,303)
- mark('sales',647,265,26,ice);label('FACTURACIÓN CON IVA',684,286,21,ice,700,310)
- label(money(x.sales),645,340,41,white,700,356)
+ box(624,242,394,124,'#a9e9e6',16)
+ mark('sales',647,265,26,'#005864');label('FACTURACIÓN CON IVA',684,286,21,'#094e58',700,310)
+ label(money(x.sales),645,340,41,ink,700,356)
  box(78,382,922,15,'#537486',7)
  if(fraction>0){
   const glow=c.createLinearGradient(78,0,1000,0)
