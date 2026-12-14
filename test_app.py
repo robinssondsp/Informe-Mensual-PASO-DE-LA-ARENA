@@ -187,3 +187,26 @@ class Test(unittest.TestCase):
             self.assertEqual(result['rows'][0]['sales'],60090)
             with app.db() as q:
                 self.assertEqual(json.loads(q('SELECT datos FROM total_informes WHERE id=1').fetchone()[0]),data)
+
+ def test_partial_hours(self):
+    from datetime import datetime
+    now=datetime(2026,12,5,11,30,tzinfo=app.zone)
+    row={'cut':'2026-12-05'}
+    for value in ('24:00','11:31','12:80','x'):
+        with self.assertRaises(ValueError):app.validate_time(row,value,now)
+    app.validate_time(row,'11:30',now)
+    self.assertEqual(app.report_time(row),'11:30')
+    self.assertFalse(app.closed(dict(cut='2026-10-31',cutTime='12:59')))
+    self.assertTrue(app.closed(dict(cut='2026-10-31',cutTime='13:00')))
+    self.assertTrue(app.closed(dict(cut='2026-05-31',cutTime='09:00')))
+    self.assertFalse(app.closed(dict(cut='2026-12-31',saved='2026-12-31T17:30:00-03:00')))
+    self.assertTrue(app.closed(dict(cut='2026-12-31',saved='2027-01-01T07:00:00-03:00')))
+
+ def test_prior_close(self):
+    prev=dict(id=1,cut='2026-12-04',goal=1000,sales=100,cutTime='17:59')
+    current=dict(id=2,cut='2026-12-05',goal=1000,sales=120)
+    self.assertNotIn('priorClose',app.with_comparisons([current,prev])[0])
+    prev['cutTime']='18:00'
+    self.assertEqual(app.with_comparisons([current,prev])[0]['priorClose'],100)
+    current['cut']='2026-12-07'
+    self.assertNotIn('priorClose',app.with_comparisons([current,prev])[0])

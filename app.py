@@ -126,9 +126,26 @@ def previous(m):return (date.fromisoformat(m+'-01')-timedelta(days=1)).strftime(
 def latest(q,m):
     row=q('SELECT id,datos FROM total_informes WHERE mes=? ORDER BY id DESC LIMIT 1',m).fetchone()
     return dict(json.loads(row[1]),id=row[0]) if row else None
+def report_time(x):
+    # Los cortes de días ya terminados se consideran al cierre.
+    if x.get('cutTime'):return x['cutTime']
+    saved=x.get('saved','')
+    if saved[:10]==x['cut'] and len(saved)>=16:return saved[11:16]
+    return None
+
+def validate_time(record,raw,now):
+    if not raw:return
+    if not re.fullmatch(r'(?:[01][0-9]|2[0-3]):[0-5][0-9]',raw):
+        raise ValueError('Usá una hora de corte válida en formato HH:MM.')
+    if record['cut']==now.date().isoformat() and raw>now.strftime('%H:%M'):
+        raise ValueError('La hora del corte no puede ser futura en Uruguay.')
+    record['cutTime']=raw
+
 def closed(x):
     if not x:return False
     d=date.fromisoformat(x['cut'])
+    clock=report_time(x)
+    if clock and d.weekday()!=6 and clock<('13:00' if d.weekday()==5 else '18:00'):return False
     return d.day==calendar.monthrange(d.year,d.month)[1]
 @app.get('/api',dependencies=[Depends(auth)])
 def dashboard():
@@ -162,6 +179,7 @@ def with_comparisons(records):
     for row in sorted(records,key=lambda x:x['id']):
         sources[row['cut']]=row
         by_day[row['cut']]=dict(cut=row['cut'],goal=row['goal'],sales=row['sales'])
+        if report_time(row):by_day[row['cut']]['cutTime']=report_time(row)
     for row in records:
         if row.get('reference'):continue
         target=matching_cut(row['cut'])
@@ -169,6 +187,13 @@ def with_comparisons(records):
         report.pop('units',None)
         parent=by_id.get(row.get('parent'))
         same=sources.get(target)
+        # Solo restar un cierre completo del día inmediatamente anterior.
+        before=(date.fromisoformat(row['cut'])-timedelta(days=1))
+        prior=sources.get(before.isoformat())
+        if before.month==date.fromisoformat(row['cut']).month and prior and prior['id']<row['id']:
+            clock=report_time(prior)
+            if not clock or before.weekday()==6 or clock>=('13:00' if before.weekday()==5 else '18:00'):
+                report['priorClose']=prior['sales']
         if same and same.get('sellers'):report['comparisonSellers']=same['sellers']
         for key,base in [('sameUnits',same),('priorUnits',parent)]:
             if not base:continue
@@ -248,6 +273,8 @@ def save(m,form,files,daily=None,prior_daily=None):
     prev=previous(m)
     current=pair(*files[:2],m,False,now)
     prior=pair(*files[2:],prev,True,now) if all(files[2:]) else None
+    stamp=datetime.now(zone)
+    validate_time(current,form.get('cutTime'),stamp)
     if daily:current['daily']=daily_totals(daily,current['cut'],current['sales'])
     if form.get('days'):
         days=int(form['days'])
@@ -269,8 +296,9 @@ def save(m,form,files,daily=None,prior_daily=None):
             if old and x['cut']==old['cut']:
                 if x['sales']==old['sales'] and 'daily' in old:x.setdefault('daily',old['daily'])
                 if 'days' in old:x.setdefault('days',old['days'])
-            if old and all(old.get(k)==v for k,v in x.items()):return old
-            x['saved']=datetime.now(zone).isoformat(timespec='seconds')
+            x['saved']=stamp.isoformat(timespec='seconds')
+            if old and all(old.get(k)==v for k,v in x.items() if k!='saved'):
+                if report_time(x)==report_time(old):return old
             q('INSERT INTO total_informes(mes,datos) VALUES(?,?)',x['month'],json.dumps(x,ensure_ascii=False))
             return latest(q,x['month'])
         old=latest(q,prev)

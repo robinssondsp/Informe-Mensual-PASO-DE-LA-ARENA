@@ -52,11 +52,60 @@ function thumbnail(code){
 }
 let cuts={}
 const hues=['#057387','#af630e','#325392','#775699','#426675','#867263']
+// El corte queda fijo en la hora local de la planilla o de su carga en Montevideo.
+function workTime(cut,clock){
+ const [year,month,day]=cut.split('-').map(Number)
+ const length=new Date(Date.UTC(year,month,0)).getUTCDate()
+ const [h,min]=(clock||'23:59').split(':').map(Number)
+ let total=0,used=0,days=0,shift=0,worked=0
+ for(let i=1;i<=length;i++){
+  const weekday=new Date(Date.UTC(year,month-1,i)).getUTCDay()
+  const minutes=weekday===0?0:weekday===6?240:540
+  total+=minutes
+  if(i>day)continue
+  const part=i===day?Math.min(minutes,Math.max(0,h*60+min-540)):minutes
+  used+=part
+  if(part>0)days++
+  if(i===day){shift=minutes;worked=part}
+ }
+ return {total,used,days,shift,worked,elapsed:used/total}
+}
+function cutClock(r){
+ if(!r)return null
+ return r.cutTime||(r.saved?.slice(0,10)===r.cut?r.saved.slice(11,16):null)||null
+}
+function timeLabel(r){
+ const t=cutClock(r),w=workTime(r.cut,t)
+ if(!w.shift)return 'Domingo'
+ if(w.worked===w.shift)return 'Cierre'
+ return t+' h'
+}
+function hours(n){
+ return Math.floor(n/60)+' h'+(n%60?' '+(n%60)+' min':'')
+}
+function montevideoNow(){
+ const parts=new Intl.DateTimeFormat('es-UY',{timeZone:'America/Montevideo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date())
+ const get=key=>parts.find(v=>v.type===key).value
+ return {cut:get('year')+'-'+get('month')+'-'+get('day'),clock:get('hour')+':'+get('minute')}
+}
+function refreshWorkClock(){
+ const node=$('#live-work')
+ if(!node||!node.dataset?.cut)return
+ const now=montevideoNow()
+ const w=workTime(now.cut,now.clock)
+ node.textContent=now.cut.slice(0,7)===node.dataset.cut.slice(0,7)&&w.used>Number(node.dataset.used)?
+  'Ahora en Uruguay · '+pct(w.elapsed)+' del horario mensual. Ventas al corte guardado.':''
+}
 function metrics(x,p){
  if(!x)return {series:[[],[]],channels:[]}
  const day=Number(x.cut.slice(-2)),[year,m]=x.month.split('-').map(Number)
  const length=new Date(year,m,0).getDate()
- const days=x.days??Array.from({length:day},(_,i)=>new Date(year,m-1,i+1).getDay()).filter(Boolean).length
+ const work=workTime(x.cut,cutClock(x)),days=x.days??work.days
+ const target=x.goal*work.elapsed
+ const achieved=target>0?x.sales/target:null
+ const todaySales=x.daily?.[day-1]??(day===1?x.sales:x.priorClose!=null?x.sales-x.priorClose:null)
+ const shiftTarget=x.goal*work.shift/work.total
+ const dailyRate=todaySales!=null&&shiftTarget>0?todaySales/shiftTarget:null
  function series(r,detail){
   if(!r)return []
   if(detail){
@@ -77,7 +126,7 @@ function metrics(x,p){
  const names={counter:'Mostrador',dist:'Distribución',ml:'Mercado Libre',official:'Tienda oficial',sellers:'Vendedores',other:'Otros / sin asignar'}
  const channels=Object.keys(names).map((key,i)=>({key,name:names[key],color:hues[i],value:x.channels?.[key]})).filter(a=>a.value!=null)
  const valid=x.sales>0&&channels.every(a=>a.value>=0)&&channels.reduce((total,a)=>total+a.value,0)===x.sales
- return {days,day,length,avg:days?money(x.sales/days):'—',elapsed:day/length,ratio:x.sales/x.goal,
+ return {days,day,length,avg:days?money(x.sales/days):'—',elapsed:work.elapsed,work,target,achieved,shiftTarget,todaySales,dailyRate,ratio:x.sales/x.goal,
   prior,diff,variation:prior>0?change(diff/prior):'—',channels,valid,series:[prev,cur],
   conflict}
 }
@@ -181,7 +230,7 @@ function comparisonCard(x,a){
  const diff=ref?points(x.sales/x.goal-ref.sales/ref.goal):'—'
  const note=!x?'La comparación aparecerá al cargar las ventas.':!x.compareCut?'El mes anterior no tiene un día '+x.cut.slice(-2)+'.':!ref?(a.prior!=null?'Falta confirmar la meta vigente al '+date(x.compareCut)+'.':'Falta el acumulado del 01 al '+date(x.compareCut)+'.'): 'Diferencia en puntos porcentuales del avance sobre cada meta.'
  return '<article class="card comparison"><div class="line"><h2>Avance al mismo día</h2><b>'+diff+'</b></div><div class="duo">'+
- progress(ref,'MES ANTERIOR'+(x?.compareCut?' · '+date(x.compareCut):''),'past')+progress(x,'MES DEL INFORME'+(x?' · '+date(x.cut):''),'now')+
+ progress(ref,'MES ANTERIOR'+(x?.compareCut?' · '+date(x.compareCut)+(ref?' · '+timeLabel(ref):''):''),'past')+progress(x,'MES DEL INFORME'+(x?' · '+date(x.cut)+' · '+timeLabel(x):''),'now')+
  '</div><div class="line note"><small>'+note+'</small>'+(x?.compareCut&&!ref?'<button type="button" id="add-ref">Cargar corte anterior</button>':'')+'</div></article>'
 }
 function render(id){
@@ -191,15 +240,19 @@ function render(id){
  const scale=Math.max(Number(p?.top[0]?.qty||0),Number(x?.top[0]?.qty||0))||1
  const adj=x?x.goal/x.initial-1:null,ratio=x?x.sales/x.goal:null,delta=x?x.goal-x.sales:null
  const kpi=(key,a,b,c)=>'<article class="card stat '+key+'"><div class="tag">'+icon(key)+a+'</div><div class="number">'+(b??'—')+'</div><small>'+c+'</small></article>'
- $('#report').innerHTML='<h2>'+month(m)+(x?' · Corte al '+date(x.cut):' · Sin datos cargados')+'</h2><section class="slide"><div class="grid">'+
- kpi('sales','FACTURACIÓN CON IVA',x?money(x.sales):null,'Acumulado desde el día 1')+kpi('goal','META MENSUAL',x?money(x.goal):null,'Objetivo vigente')+
- kpi(x&&delta<=0?'check':'gap',x&&delta<0?'SOBRE LA META':'POR ALCANZAR',x?money(Math.abs(delta)):null,x&&delta<=0?'Meta alcanzada':'Saldo hasta la meta')+'</div>'+
- '<article class="card runway">'+ring(ratio)+'<div><div class="line"><strong>'+icon('pie')+'Avance mensual</strong><b>'+(x?pct(ratio):'—')+'</b></div>'+
+ $('#report').innerHTML='<h2>'+month(m)+(x?' · Corte al '+date(x.cut)+' · '+timeLabel(x):' · Sin datos cargados')+'</h2><section class="slide"><article class="card runway">'+ring(ratio)+
+ '<div class="advance-body"><div class="line"><div><strong>Avance mensual</strong><small>Facturación sobre la meta vigente</small></div><b>'+(x?pct(ratio):'—')+'</b></div>'+
  (x?'<progress aria-label="Avance mensual" max="1" value="'+Math.max(0,ratio)+'"></progress>':'<div class="empty-track"></div>')+
  '<div class="line"><small>0 %</small><small>100 %</small></div></div></article>'+
+ '<div class="grid">'+
+ kpi('sales','FACTURACIÓN CON IVA',x?money(x.sales):null,'Acumulado desde el día 1')+kpi('goal','META MENSUAL',x?money(x.goal):null,'Objetivo vigente')+
+ kpi(x&&delta<=0?'check':'gap',x&&delta<0?'SOBRE LA META':'POR ALCANZAR',x?money(Math.abs(delta)):null,x&&delta<=0?'Meta alcanzada':'Saldo hasta la meta')+'</div>'+
  '<div class="duo pace">'+
- kpi('now','MES TRANSCURRIDO',x?pct(a.elapsed):null,x?a.day+' de '+a.length+' días calendario al corte · Meta alcanzada '+pct(ratio)+'<progress aria-label="Tiempo del mes transcurrido" max="1" value="'+a.elapsed+'"></progress>':'Días calendario al corte')+
- kpi('sales','PROMEDIO POR DÍA OPERATIVO',a.avg,x?a.days+' días · '+(x.days?'Cantidad informada':'Lunes a sábado, sin descontar feriados'):'Sin corte')+'</div></section>'+
+ kpi('now','MES TRANSCURRIDO',x?pct(a.elapsed):null,x?hours(a.work.used)+' de '+hours(a.work.total)+' de apertura al corte<progress aria-label="Horas de apertura transcurridas" max="1" value="'+a.elapsed+'"></progress><span id="live-work" data-cut="'+x.cut+'" data-used="'+a.work.used+'"></span>':'Horas de apertura al corte')+
+ kpi('goal','CUMPLIMIENTO AL CORTE',a.achieved!=null?pct(a.achieved):null,x?(a.target>0?'Facturado '+money(x.sales)+' sobre '+money(a.target)+' de meta proporcional':'Aún no transcurrieron horas de apertura'):'Ventas sobre la meta proporcional a las horas transcurridas')+
+ kpi('sales','VENTAS DEL DÍA',a.dailyRate!=null?pct(a.dailyRate):null,x?(a.work.shift?(a.todaySales!=null?money(a.todaySales)+' de '+money(a.shiftTarget)+' para la jornada'+(a.work.worked>0&&a.work.worked<a.work.shift?' · '+pct(a.todaySales/(x.goal*a.work.worked/a.work.total))+' de la meta hasta esta hora':''):'Meta del día '+money(a.shiftTarget)+' · Falta el detalle diario'):'Domingo · Sin meta de apertura'):'Ventas del día sobre la meta de la jornada')+
+ kpi('chart','PROMEDIO POR DÍA OPERATIVO',a.avg,x?a.days+' días · '+(x.days?'Cantidad informada':'Lunes a sábado, sin descontar feriados'):'Sin corte')+'</div>'+
+ '<small class="schedule-note">Horario de Uruguay · Lun a vie 09:00–18:00 · Sáb 09:00–13:00 · Dom cerrado. La meta se distribuye por hora de apertura, sin descontar feriados.</small></section>'+
  '<section class="slide">'+comparisonCard(x,a)+'<div class="duo sales-diff">'+
  kpi(trend(a.diff),'DIFERENCIA DE FACTURACIÓN',a.diff!=null?(a.diff>0?'+':'')+money(a.diff):null,a.prior!=null?'Al '+date(x.compareCut)+' · '+money(a.prior):'Sin importe comparable')+
  kpi(trend(a.diff),'VARIACIÓN DE FACTURACIÓN',a.variation,a.prior!=null&&a.prior<=0?'Base anterior no positiva':'Respecto al mismo día del mes anterior')+'</div><div class="duo">'+kpi(trend(p?x.goal-p.goal:null),'META FRENTE A '+month(prev).toUpperCase(),p?change(x.goal/p.goal-1):null,p?icon('past')+' '+money(p.goal)+' → '+icon('goal')+' '+money(x.goal):'Sin comparación disponible')+
@@ -207,6 +260,7 @@ function render(id){
  '<section class="slide">'+analytics(x,a)+'</section>'+sellerSection(x)+'<section class="slide ranking">'+
  '<h2 class="heading">'+icon('chart')+'Los 4 artículos más vendidos</h2><div class="duo">'+ranking(p,'MES ANTERIOR',prev,scale,false)+ranking(x,'MES DEL INFORME',m,scale,true)+'</div></section>'+
  '<footer class="sales-note">Para mejorar la facturación, aplicá las buenas prácticas de vendedor de tienda indicadas en los talleres de capacitación y estrategias comerciales.</footer>'
+ refreshWorkClock()
  bindSellers(x)
  if($('#add-ref'))$('#add-ref').onclick=()=>{
   const f=$('#reference');f.reset()
@@ -223,13 +277,14 @@ function configure(){
  const d=new Date(m+'-01T12:00:00');d.setDate(0)
  const prev=previousMonth(m)
  const old=rows.find(x=>x.month===prev),cur=rows.find(x=>x.month===m)
- const done=old&&Number(old.cut.slice(-2))===d.getDate()
+ const w=old&&workTime(old.cut,cutClock(old))
+ const done=old&&Number(old.cut.slice(-2))===d.getDate()&&w.worked===w.shift
  $('#prev').disabled=$('#prev').hidden=!!done
  $('#prev legend').textContent='Cierre de '+month(prev)
  $('#ready').textContent=done?'✓ Cierre guardado de '+month(prev):old?'El corte anterior es parcial. Cargá el cierre completo.':''
  $('#current').textContent=month(m); f.version.value=cur?.id||0
  f.counter.checked=!!cur?.counterConfirmed
- f.days.value=''
+ f.days.value='';f.cutTime.value=''
  f.goal.value=cur?cur.goal/100:'';f.previousGoal.value=old?old.goal/100:''
  $('#hint').textContent=cur?'Meta inicial '+money(cur.initial)+'. Cambiar la vigente registra el reajuste.':'La primera meta guardada será la meta inicial.'
  for(const i of form.querySelectorAll('[type=file]'))i.value=''
@@ -240,7 +295,7 @@ async function load(id){
  const data=await r.json();rows=data.rows;cuts=data.cuts||{};today=data.today;catalog=data.catalog||{}
  if(data.pending){$('#report').innerHTML='<article class="card empty"><div class="tag">CONFIGURACIÓN INICIAL</div><h2>Falta conectar la base de datos</h2><p>La carga de informes se habilitará cuando esté disponible el almacenamiento permanente.</p></article>';return}
  const select=$('#history');select.replaceChildren()
- for(const x of rows)select.add(new Option(date(x.cut)+' · #'+x.id,x.id))
+ for(const x of rows)select.add(new Option(date(x.cut)+' · '+timeLabel(x)+' · #'+x.id,x.id))
  if(rows.length){
   const last=rows.reduce((a,b)=>a.id>b.id?a:b)
   select.value=String(id??last.id)
@@ -250,6 +305,10 @@ async function load(id){
  $('#present').disabled=false;$('#catalog-open').disabled=false;$('#open').disabled=false;render(select.value)
 }
 if(!login){
+ if(typeof window!=='undefined'){
+  window.setInterval(refreshWorkClock,60000)
+  document.addEventListener('visibilitychange',refreshWorkClock)
+ }
  $('#cancel-ref').onclick=()=>$('#compare-dialog').close()
  $('#reference').onsubmit=async e=>{
   e.preventDefault()
