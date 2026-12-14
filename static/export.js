@@ -1,13 +1,15 @@
 async function exportReport(x,p,scale){
  if(!x)return
+ const totalLogo=$('#total-logo'),branchLogo=$('#branch-logo')
  const pictures=new Map(),button=$('#download')
  button.disabled=true;$('#error').textContent=''
  try{
+  await Promise.all([totalLogo.decode(),branchLogo.decode()])
   const ids=new Set([...(p?.top||[]),...x.top].map(v=>photoId(v.code)).filter(Boolean))
   await Promise.all([...ids].map(async id=>{
    const img=new Image();img.src='/photos/'+id;await img.decode();pictures.set(id,img)
   }))
- }catch{$('#error').textContent='No se pudieron cargar las fotos. Volvé a intentar.';return}
+ }catch{$('#error').textContent='No se pudieron cargar los logos o las fotos. Volvé a intentar.';return}
  finally{button.disabled=false}
  const canvas=document.createElement('canvas')
  canvas.width=1080*scale;canvas.height=1920*scale
@@ -62,9 +64,17 @@ async function exportReport(x,p,scale){
  c.save();c.transform(1,0,-.43,1,0,0)
  box(750,0,16,205,'#42bdd5aa',0);box(778,0,4,205,'#97edff',0);c.restore()
  box(0,199,1080,6,'#37c4d5',0)
- label('TOTAL',52,79,48,white,'italic bold')
- box(235,36,2,48,'#99e3ee',0)
- label('24 Grados - Paso de la Arena',262,72,29,white,600,433)
+ c.save()
+ c.imageSmoothingQuality='high'
+ c.beginPath();c.roundRect(52,15,174,87,10);c.clip()
+ c.drawImage(totalLogo,0,125,447,223.5,52,15,174,87)
+ c.restore()
+ box(247,28,2,60,'#99e3ee',0)
+ c.save()
+ c.beginPath();c.roundRect(271,33,50,50,9);c.clip()
+ c.drawImage(branchLogo,271,33,50,50)
+ c.restore()
+ label('24 Grados - Paso de la Arena',338,68,27,white,600,365)
  label('UYU',1026,72,23,'#a0e4f4',700,140,'right')
  label('Informe semanal',52,158,52,white,700)
  label('Corte al '+date(x.cut),1026,153,27,white,500,320,'right')

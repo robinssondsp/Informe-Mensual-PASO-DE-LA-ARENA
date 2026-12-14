@@ -179,3 +179,33 @@ html:fullscreen{overflow-y:auto;background:#e6f4f6}
  .rank-note,.sku-diff{font-size:10px}
  #report .number{font-size:18px}
 }
+
+/* Identidad de marca del informe */
+header nav{height:auto;min-height:86px;padding:8px 0;flex-wrap:wrap}
+.identity,.branch{display:flex;align-items:center;gap:16px;min-width:0}
+.identity{flex:1 1 0}
+.branch{padding-left:16px;border-left:1px solid #ffffff70;gap:12px}
+.branch strong{font-size:18px;line-height:1.22;text-wrap:balance}
+#total-logo{width:136px;aspect-ratio:2;object-fit:cover;object-position:50% 56%;border-radius:8px;box-shadow:0 0 0 1px #ffffff38}
+#branch-logo{width:42px;height:42px;border-radius:8px}
+.identity img{flex:none;display:block}
+@media(max-width:760px){
+ header nav{min-height:66px;gap:8px}
+ .identity,.branch{gap:8px}
+ .branch{padding-left:8px}
+ .branch strong{font-size:13px}
+ #total-logo{width:100px}
+ #branch-logo{width:32px;height:32px;border-radius:6px}
+ .presenting .identity{flex-basis:100%}
+}
+@media(max-width:470px){
+ .identity{flex-basis:100%}
+ #total-logo{width:clamp(88px,26vw,114px)}
+ header nav #logout{padding:5px 10px}
+}
+@media print{
+ header nav{min-height:0;padding:5px 0}
+ #total-logo{width:104px}
+ #branch-logo{width:34px;height:34px}
+ .branch strong{font-size:16px}
+}
