@@ -381,3 +381,30 @@ header nav{height:auto;min-height:86px;padding:8px 0;flex-wrap:wrap}
    0 1px 0 #fff9,0 3px 4px #17394421,0 9px 19px #143d4c17;
  }
 }
+
+#upload details,#annual-dialog details{margin:13px 0;border:1px solid #c8d9df;border-radius:12px;padding:12px}
+#upload summary,#annual-dialog summary{font-weight:700;color:#005769;cursor:pointer}
+#ready:empty{display:none}
+#ready{padding:11px;background:#e6f6f6;border-radius:9px;color:#0b505a}
+#annual-open{background:#103e5e;color:white;border:1px solid #0f5275}
+#annual-dialog{width:min(720px,96vw);background:#f6fbfc}
+#annual-dialog select{margin-left:10px;max-width:96%}
+.year-total{margin-top:16px;padding:20px;border-radius:16px;background:linear-gradient(135deg,#0e304b,#005d6b);color:white}
+.year-total div{font-weight:700;letter-spacing:1px;font-size:12px;color:#aff7fa}
+.year-total strong{display:block;font-size:clamp(24px,5.6vw,40px);margin:6px 0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.year-units{padding:12px;background:#d8f0f1;border-radius:10px;margin-bottom:12px}
+#annual-dialog table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+#annual-dialog th,#annual-dialog td{padding:9px 5px;text-align:right;border-bottom:1px solid #cadae1;overflow-wrap:anywhere}
+#annual-dialog th:first-child{text-align:left;text-transform:capitalize}
+#annual-dialog th small{font-weight:400;font-size:12px}
+#annual-dialog td progress{display:block;height:5px;margin:5px 0 0}
+#annual-dialog ol{padding:0;list-style-position:inside}
+#annual-dialog li{padding:9px;background:#e5f2f5;border-radius:7px;margin-bottom:4px}
+#annual-dialog li b{float:right;color:#005769}
+#archive-form{border-top:1px solid #b7ccd5;margin-top:16px}
+@media(max-width:480px){
+ #annual-dialog{padding:12px}
+ #annual-dialog table{font-size:12px;table-layout:fixed}
+ #annual-dialog table th:nth-child(2){width:40%}
+ #annual-dialog th small{font-size:11px}
+}

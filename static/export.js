@@ -52,7 +52,7 @@ async function exportReport(x,p,scale,page=null){
   box(l,y,w,14,pale,7)
   if(v>0)box(l,y,w*Math.min(1,v),14,color,7)
  }
- const pctOf=r=>r.sales/r.goal,ref=x.comparison
+ const has=!!x.goal,both=has&&!!p?.goal,pctOf=r=>r.sales/r.goal,ref=has&&x.comparison?.goal?x.comparison:null
  box(0,0,1080,1920,'#eef6f9',0)
  function mark(key,l,y,size=30,color=teal){
   c.save();c.translate(l,y);c.scale(size/24,size/24)
@@ -119,14 +119,14 @@ async function exportReport(x,p,scale,page=null){
  c.save();c.transform(1,0,-.43,1,0,0)
  for(const [l,w,shade] of [[694,9,'#63eeff60'],[711,2,'#aefaff9c'],[720,19,'#4ac5de49']])box(l,226,w,167,shade,0)
  c.restore();c.restore()
- const fraction=Math.max(0,Math.min(1,pctOf(x)))
+ const fraction=!has?0:Math.max(0,Math.min(1,pctOf(x)))
  c.save();c.lineWidth=14
  for(const [value,color] of [[1,'#426678'],[fraction,'#61fff0']]){
   c.beginPath();c.arc(140,305,58,-Math.PI/2,Math.PI*(2*value-.5));c.strokeStyle=color;c.stroke()
  }
  c.restore();mark(fraction===1?'check':'goal',115,280,50,ice)
  label('AVANCE MENSUAL',235,276,26,ice,700,310)
- label(pct(pctOf(x)),230,354,78,white,700,303)
+ label(has?pct(pctOf(x)):"—",230,354,78,white,700,303)
  const navy=c.createLinearGradient(624,242,624,366)
  ;[[0,'#376b99'],[.32,'#204c79'],[.68,'#102e54'],[1,'#05152e']].forEach(([t,color])=>navy.addColorStop(t,color))
  box(624,242,394,124,navy,16)
@@ -146,15 +146,15 @@ async function exportReport(x,p,scale,page=null){
  for(let j=408;j<498;j+=3)box(62,j,462,1,j%2?'#ffffff0d':'#3806171a',0)
  c.restore()
  mark('goal',78,414,30,white);label('Meta mensual',119,438,23,white)
- mark(x.sales>=x.goal?'check':'gap',560,414)
- label(x.sales>x.goal?'Sobre la meta':'Por alcanzar',600,438,23,gray)
- label(money(x.goal),78,483,35,white,700,440)
- label(money(Math.abs(x.goal-x.sales)),560,483,35,ink,700,438)
+ mark(has&&x.sales>=x.goal?'check':'gap',560,414)
+ label(has&&x.sales>x.goal?'Sobre la meta':'Por alcanzar',600,438,23,gray)
+ label(has?money(x.goal):'—',78,483,35,white,700,440)
+ label(has?money(Math.abs(x.goal-x.sales)):'—',560,483,35,ink,700,438)
  steelCard(44,523,992,91)
  const timing=[
   ['now','MES TRANSCURRIDO',pct(a.elapsed),hours(a.work.used)+' de '+hours(a.work.total)],
-  ['goal','CUMPLIMIENTO AL CORTE',a.achieved==null?'—':pct(a.achieved),'Meta '+money(a.target)],
-  ['sales','VENTAS DEL DÍA',a.dailyRate==null?'—':pct(a.dailyRate),!a.work.shift?'Sin apertura':a.todaySales==null?'Sin detalle diario':'Meta '+money(a.shiftTarget)],
+  ['goal','CUMPLIMIENTO AL CORTE',a.achieved==null?'—':pct(a.achieved),has?'Meta '+money(a.target):'Sin meta'],
+  ['sales','VENTAS DEL DÍA',a.dailyRate==null?'—':pct(a.dailyRate),!a.work.shift?'Sin apertura':a.todaySales==null?'Sin detalle diario':has?'Meta '+money(a.shiftTarget):money(a.todaySales)],
   ['chart','PROMEDIO DIARIO',a.avg,a.days+(x.days?' días informados':' días operativos')]
  ]
  timing.forEach(([key,title,value,note],i)=>{
@@ -211,9 +211,9 @@ async function exportReport(x,p,scale,page=null){
  const expand=!ref&&!hasRows
  c.save()
  if(expand)c.translate(0,-277)
- ;[['Variación de la meta',p?change(x.goal/p.goal-1):'—',p?money(p.goal)+' → '+money(x.goal):'Sin meta anterior'],['Reajuste del mes',x.goal===x.initial?'Sin variación':change(x.goal/x.initial-1),'Inicial '+money(x.initial)]].forEach(([title,value,detail],i)=>{
+ ;[['Variación de la meta',both?change(x.goal/p.goal-1):'—',both?money(p.goal)+' → '+money(x.goal):'Sin comparación'],['Reajuste del mes',!has?'—':x.goal===x.initial?'Sin variación':change(x.goal/x.initial-1),has?'Inicial '+money(x.initial):'Sin meta']].forEach(([title,value,detail],i)=>{
   const l=44+508*i;steelCard(l,905,484,130)
-  mark(i?'adjust':trend(p?x.goal-p.goal:null),l+22,917,27)
+  mark(i?'adjust':trend(both?x.goal-p.goal:null),l+22,917,27)
   label(title,l+61,940,23,gray);label(value,l+22,983,34,teal,700,424);label(detail,l+22,1016,20,ink,500,435)
  })
  c.restore()
@@ -223,7 +223,7 @@ async function exportReport(x,p,scale,page=null){
  label('Acumulado por día de corte',64,1084,24)
  label('● Anterior',65,1114,18,'#576f86')
  label('● Actual',194,1114,18,teal)
- label('⋯ Meta proporcional',308,1114,18,'#995000',600,204)
+ if(has)label('⋯ Meta proporcional',308,1114,18,'#995000',600,204)
  const {max,min,last}=bounds(a.series)
  const X=d=>160+(d-1)*340/(last-1),Y=v=>1135+(expand?388:121)*(max-v)/(max-min)
  for(const v of [max,(max+min)/2,min]){
@@ -304,8 +304,8 @@ async function exportReport(x,p,scale,page=null){
    if(v)box(l+offset,y+55,(458-offset)*Number(v.qty)/scaleQty,6,blue,3)
   }
  })
- label('Meta al corte  '+money(a.target),48,1888,21,ink,600,338)
- label('Diferencia  '+(a.gap>0?'+':'')+money(a.gap),400,1888,21,a.gap<0?'#982036':a.gap>0?'#006744':ink,700,335)
+ if(has)label('Meta al corte  '+money(a.target),48,1888,21,ink,600,338)
+ if(has)label('Diferencia  '+(a.gap>0?'+':'')+money(a.gap),400,1888,21,a.gap<0?'#982036':a.gap>0?'#006744':ink,700,335)
  label(ref?'pp = puntos porcentuales':'Zeta Software · #'+x.id,1030,1888,19,gray,500,270,'right')
  savePNG()
  function savePNG(){

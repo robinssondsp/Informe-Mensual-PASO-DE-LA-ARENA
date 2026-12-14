@@ -2,6 +2,7 @@ import base64, re, logging
 from fastapi.responses import Response
 import os, json, sqlite3, secrets, hmac, hashlib, time, calendar
 from collections import defaultdict
+from decimal import Decimal
 from contextlib import contextmanager,asynccontextmanager
 from datetime import date,datetime,timedelta
 from zoneinfo import ZoneInfo
@@ -236,14 +237,14 @@ def with_comparisons(records,calendars=None):
         target=matching_cut(row['cut'])
         report=dict(row,compareCut=target,comparison=by_day.get(target))
         report.pop('units',None)
+        report['complete']=closed(row)
         parent=by_id.get(row.get('parent'))
         same=sources.get(target)
         # Solo restar un cierre completo del día inmediatamente anterior.
         before=(date.fromisoformat(row['cut'])-timedelta(days=1))
         prior=sources.get(before.isoformat())
         if before.month==date.fromisoformat(row['cut']).month and prior and prior['id']<row['id']:
-            special=(calendars or {}).get(prior['cut'][:7],{}).get('exceptions',{})
-            if finished(prior,special):
+            if finished(prior,{}):
                 report['priorClose']=prior['sales']
         if same:report['comparisonId']=same['id']
         if same and same.get('sellers'):report['comparisonSellers']=same['sellers']
@@ -319,12 +320,14 @@ async def sellers_file(req:Request):
             return await run_in_threadpool(attach_sellers,int(form.get('report','0')),await f.read(10485761))
     except ValueError as e:raise HTTPException(422,str(e))
 
-def save(m,form,files,daily=None,prior_daily=None):
+def save(m,form,files,daily=None,prior_daily=None,archive=False):
     now=today()
     first=date.fromisoformat(m+'-01')
     if first>now or first.year<2000:raise ValueError('Revisá el mes seleccionado.')
     prev=previous(m)
-    current=pair(*files[:2],m,False,now)
+    if archive and m>=now.strftime('%Y-%m'):raise ValueError('Elegí un mes anterior para completar el año.')
+    if any(files[2:]) and not all(files[2:]):raise ValueError('Adjuntá las dos planillas del mes anterior.')
+    current=pair(*files[:2],m,archive,now)
     prior=pair(*files[2:],prev,True,now) if all(files[2:]) else None
     stamp=datetime.now(zone)
     validate_time(current,form.get('cutTime'),stamp)
@@ -342,10 +345,11 @@ def save(m,form,files,daily=None,prior_daily=None):
         if url:q('SELECT pg_advisory_xact_lock(2596190, 174)')
         else:q('BEGIN IMMEDIATE')
         def store(x,old,field,parent):
-            goal=int(number(form.get(field,''))*100)
-            if goal<=0:raise ValueError('La meta debe ser positiva.')
+            raw=form.get(field,'')
+            goal=int(number(raw)*100) if raw else (old or {}).get('goal')
+            if goal is not None and goal<=0:raise ValueError('La meta debe ser positiva.')
             if old and x['cut']<old['cut']:raise ValueError('El corte es anterior al último guardado.')
-            x.update(goal=goal,initial=old['initial'] if old else goal,parent=parent)
+            x.update(goal=goal,initial=(old or {}).get('initial') or goal,parent=parent)
             if old and x['cut']==old['cut']:
                 if x['sales']==old['sales'] and 'daily' in old:x.setdefault('daily',old['daily'])
                 if 'days' in old:x.setdefault('days',old['days'])
@@ -357,14 +361,23 @@ def save(m,form,files,daily=None,prior_daily=None):
         old=latest(q,prev)
         cur=latest(q,m)
         if str(cur['id'] if cur else 0)!=form.get('version'):raise ValueError('El informe cambió. Actualizá la página.')
-        if not closed(old,month_calendar(q,prev)):
-            if not prior:raise ValueError('Falta el cierre del mes anterior.')
+        if archive:
+            if closed(cur):raise ValueError('Este mes ya tiene un cierre guardado.')
+            current['archive']=True
+            if cur and cur.get('counterConfirmed'):
+                ch=current['channels']
+                ch['counter']=ch.get('counter',0)+ch.pop('sellers',0)
+                current['counterConfirmed']=True
+        elif prior:
+            if closed(old):raise ValueError('Ya existe un cierre anterior. Actualizá la página.')
             old=store(prior,old,'previousGoal',old['parent'] if old else None)
-        elif prior:raise ValueError('Ya existe un cierre anterior. Actualizá la página.')
+        elif not old:
+            raise ValueError('Para empezar, adjuntá también las dos planillas del mes anterior.')
+        if prior_daily and not closed(old):raise ValueError('El detalle anterior requiere un cierre completo.')
         if prior_daily:
             current['priorDaily']=daily_totals(prior_daily,old['cut'],old['sales'])
         elif cur and 'priorDaily' in cur:current['priorDaily']=cur['priorDaily']
-        result=store(current,cur,'goal',old['id'])
+        result=store(current,cur,'goal',old['id'] if old else None)
         result.pop('units',None)
         return result
 
@@ -425,3 +438,57 @@ def upload_photo(sku:str=Form(),image:str=Form(),version:int=Form()):
             store_photo(q,code,raw)
             return {'catalog':photo_index(q)}
     except ValueError as error:raise HTTPException(422,str(error))
+
+@app.get('/annual',dependencies=[Depends(auth)])
+def annual(year:int):
+    now=today()
+    if not 2000<=year<=now.year:raise HTTPException(422,'Año inválido.')
+    periods=[]
+    units=defaultdict(Decimal)
+    sellers=defaultdict(int)
+    with db() as q:
+        # Un solo registro por mes, sin incluir comparaciones ni sumar cortes anteriores.
+        snapshots={m:dict(json.loads(raw),id=ident) for m,ident,raw in q(
+            'SELECT mes,id,datos FROM total_informes WHERE id IN '
+            '(SELECT MAX(id) FROM total_informes WHERE mes BETWEEN ? AND ? GROUP BY mes)',
+            f'{year}-01',f'{year}-12').fetchall()}
+        for i in range(1,(now.month if year==now.year else 12)+1):
+            m=f'{year}-{i:02}'
+            r=snapshots.get(m)
+            if not r:
+                periods.append(dict(month=m))
+                continue
+            detail=r.get('sellers')
+            if not detail:
+                extra=latest(q,'vend:'+str(r['id']))
+                detail=(extra or {}).get('sellers')
+            for item in detail or []:
+                sellers[(item.get('code',''),item.get('name',''))]+=item['sales']
+            values=r.get('units')
+            n=None
+            if values is not None:
+                n=Decimal(0)
+                for code,qty in values.items():
+                    v=Decimal(qty)
+                    units[code]+=v
+                    n+=v
+            periods.append(dict(month=m,id=r['id'],cut=r['cut'],complete=closed(r),sales=r['sales'],
+                    units=str(n) if n is not None else None,detail=bool(detail)))
+    used=[r for r in periods if 'id' in r]
+    top=sorted(((k,v) for k,v in units.items() if v>0),key=lambda pair:(-pair[1],pair[0]))[:4]
+    return dict(year=year,periods=periods,sales=sum(r['sales'] for r in used),
+        units=str(sum(units.values(),Decimal(0))),top=[dict(code=k,qty=str(v)) for k,v in top],
+        sellers=[dict(code=k,name=n,sales=v) for (k,n),v in sorted(sellers.items(),key=lambda t:-t[1])])
+
+@app.post('/annual',dependencies=[Depends(auth)])
+async def archive_month(req:Request):
+    try:
+        async with req.form(max_files=2,max_fields=3) as form:
+            data=[]
+            for key in ('sales','items'):
+                f=form.get(key)
+                if not getattr(f,'filename',None):raise ValueError('Faltan planillas de Zeta.')
+                data.append(await f.read(10485761))
+            result=await run_in_threadpool(save,form.get('month',''),{'version':form.get('version')},data+[b'',b''],archive=True)
+            return {'id':result['id']}
+    except ValueError as e:raise HTTPException(422,str(e))

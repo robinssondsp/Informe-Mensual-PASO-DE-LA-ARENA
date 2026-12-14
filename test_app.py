@@ -249,3 +249,39 @@ class Test(unittest.TestCase):
             data=c.get('/api').json()['rows']
             self.assertEqual(len(data[0]['comparisonSellers']),6)
             self.assertNotEqual(data[0]['comparisonId'],data[1]['id'])
+
+ def test_annual_rollover(self):
+    from unittest.mock import patch
+    with tempfile.TemporaryDirectory() as td,patch.dict(os.environ,{'DB_FILE':td+'/year.db'}):
+        with TestClient(app.app) as c:
+            self.assertEqual(c.get('/annual?year=2025').status_code,401)
+            c.headers.update({'X-Total':'1'})
+            c.post('/login',data=dict(user='Vendedor',password='clave-de-prueba'))
+            def report(m,d):
+                return {key:(key+'.xlsx',book(m,d,key=='items')) for key in ('sales','items')}
+            data=dict(month='2025-02',version='0')
+            first=c.post('/upload',files=files(7),data=data).json()
+            self.assertIsNone(first['goal'])
+            data.update(version=first['id'],goal='1000')
+            second=c.post('/upload',files=files(14,False),data=data).json()
+            self.assertEqual(second['initial'],100000)
+            march=c.post('/upload',files=report('03',7),data=dict(month='2025-03',version=0)).json()
+            self.assertEqual(march['parent'],second['id'])
+            self.assertEqual(c.post('/comparison',data=dict(report=march['id'],goal='900'),files={'sales':report('02',7)['sales']}).status_code,422)
+            def year():return c.get('/annual?year=2025').json()
+            totals=year()
+            self.assertEqual(totals['sales'],3*60090)
+            self.assertEqual(float(totals['units']),81)
+            self.assertEqual(float(totals['top'][0]['qty']),27)
+            self.assertEqual(sum(s['sales'] for s in totals['sellers']),3*60090)
+            self.assertFalse(totals['periods'][1]['complete'])
+            self.assertTrue(totals['periods'][0]['complete'])
+            self.assertEqual(c.get('/annual?year=2024').json()['sales'],0)
+            args=dict(month='2025-02',version=second['id'])
+            self.assertEqual(c.post('/annual',data=args,files=report('02',22)).status_code,422)
+            self.assertEqual(c.post('/annual',data=args,files=report('02',28)).status_code,200)
+            self.assertEqual(c.post('/annual',data=args,files=report('02',28)).status_code,422)
+            self.assertTrue(year()['periods'][1]['complete'])
+            self.assertEqual(year()['sales'],3*60090)
+            self.assertEqual(c.post('/annual',data=dict(month='2025-06',version=0),files=report('06',30)).status_code,200)
+            self.assertEqual(year()['sales'],4*60090)

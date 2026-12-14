@@ -50,10 +50,8 @@ function thumbnail(code){
  const id=photoId(code)
  return '<button type="button" class="frame" data-sku="'+safe(code).replaceAll('"','&quot;')+'" aria-label="Foto de '+safe(code).replaceAll('"','&quot;')+'">'+(id?'<img alt="" src="/photos/'+Number(id)+'">':'<span>+ Foto</span>')+'</button>'
 }
-let cuts={},calendars={}
+let cuts={}
 function shiftFor(day){
- const special=calendars[day.slice(0,7)]?.exceptions?.[day]
- if(special)return special
  const weekday=new Date(day+'T12:00:00Z').getUTCDay()
  return weekday===0?[]:[540,weekday===6?780:1080]
 }
@@ -108,7 +106,7 @@ function metrics(x,p){
  const length=new Date(year,m,0).getDate()
  const work=workTime(x.cut,cutClock(x)),days=x.days??work.days
  const target=x.goal*work.elapsed
- const goalLine=Array.from({length:day},(_,i)=>{
+ const goalLine=Array.from({length:x.goal?day:0},(_,i)=>{
   const d=x.month+'-'+String(i+1).padStart(2,'0')
   return [i+1,Math.round(x.goal*workTime(d,i+1===day?cutClock(x):null).elapsed)]
  })
@@ -136,15 +134,15 @@ function metrics(x,p){
  const names={counter:'Mostrador',dist:'Distribución',ml:'Mercado Libre',official:'Tienda oficial',sellers:'Vendedores',other:'Otros / sin asignar'}
  const channels=Object.keys(names).map((key,i)=>({key,name:names[key],color:hues[i],value:x.channels?.[key]})).filter(a=>a.value!=null)
  const valid=x.sales>0&&channels.every(a=>a.value>=0)&&channels.reduce((total,a)=>total+a.value,0)===x.sales
- return {days,day,length,avg:days?money(x.sales/days):'—',elapsed:work.elapsed,work,target,achieved,shiftTarget,todaySales,dailyRate,ratio:x.sales/x.goal,
-  prior,diff,variation:prior>0?change(diff/prior):'—',channels,valid,series:[prev,cur,goalLine],gap:x.sales-Math.round(target),
+ return {days,day,length,avg:days?money(x.sales/days):'—',elapsed:work.elapsed,work,target,achieved,shiftTarget,todaySales,dailyRate,ratio:x.goal?x.sales/x.goal:null,
+  prior,diff,variation:prior>0?change(diff/prior):'—',channels,valid,series:[prev,cur,goalLine],gap:x.goal?x.sales-Math.round(target):null,
   conflict}
 }
 function skuChange(x,v){
  const same=x.sameUnits?.[v.code]
  const base=same??x.priorUnits?.[v.code]
  if(base==null)return 'Sin dato anterior'
- const period=same!=null?'mismo día':'cierre anterior'
+ const period=same!=null?'mismo día':'mes anterior'
  return Number(base)>0?change(Number(v.qty)/Number(base)-1)+' vs. '+period:'Base no positiva · '+period
 }
 function ranking(x,label,m,scale,current){
@@ -183,7 +181,7 @@ function analytics(x,a){
   return `<div class="channel"><svg width="12" height="12" aria-hidden="true"><circle r="6" cx="6" cy="6" fill="${ch.color}"/></svg><span>${ch.name}</span><b>${money(ch.value)}</b><strong>${a.valid?pct(share):'—'}</strong></div>`
  }).join('')
  const donut=a.valid?`<svg class="donut" viewBox="0 0 120 120" aria-hidden="true"><g fill="none" stroke-width="18" transform="rotate(-90 60 60)">${slices}</g><text x="60" y="65" text-anchor="middle">100 %</text></svg>`:''
- return `<div class="duo analytics"><article class="card"><h2>${icon('chart')} Facturación acumulada</h2><div class="legend">${legend}<span class="key2">Meta proporcional</span></div>
+ return `<div class="duo analytics"><article class="card"><h2>${icon('chart')} Facturación acumulada</h2><div class="legend">${legend}${x?.goal?'<span class="key2">Meta proporcional</span>':''}</div>
  ${x?lineChart(a):'<p>Sin cortes guardados</p>'}
  <small>Ventas acumuladas desde el día 1. La meta vigente se distribuye por horas de apertura hasta el corte.</small>
  ${a.conflict?'<small>El detalle anterior difiere del corte comparable. Se muestran solo los cortes de Zeta para ese mes.</small>':''}
@@ -255,7 +253,7 @@ function sellerSection(x,p){
  const any=periods.some(r=>r.sellers?.length)
  const detail=periods.map((r,i)=>{
   const pages=Math.ceil((r.sellers?.length||0)/25)
-  const name=i===0?'Mes del informe':r===p?'Cierre anterior':'Corte comparable'
+  const name=i===0?'Mes del informe':r===p?'Mes anterior':'Corte comparable'
   const title=`<h3>${name} · ${date(r.cut)} · ${money(r.sales)}</h3>`
   if(!pages)return `<form class="attach-sellers" id="attach-${i}">${title}<small>Faltan las filas individuales. Adjuntá solo Ventas por Vendedor desde el 01 hasta el ${date(r.cut)} en pesos con IVA.</small><label>Planilla de Zeta<input type="file" name="sales" accept=".xls,.xlsx" required></label><input type="hidden" name="report" value="${Number(r.id)}"><p role="alert"></p><button>Agregar desglose</button></form>`
   return `<details class="month-detail"><summary>${name} · ${date(r.cut)} · ${r.sellers.length} filas</summary><div class="seller-tools">${pages>1?'<select id="part-'+i+'" aria-label="Página">'+Array.from({length:pages},(_,n)=>'<option value="'+n+'">Página '+(n+1)+' de '+pages+'</option>').join('')+'</select>':''}<button type="button" id="detail-${i}">Descargar detalle PNG</button></div>${sellerTable(r.sellers,r.sales)}</details>`
@@ -298,10 +296,10 @@ function qualityPanel(x,p,a){
 }
 function comparisonCard(x,a){
  const ref=x?.comparison
- const progress=(record,label,key)=>'<div class="comp-col"><div class="tag">'+icon(key)+label+'</div><strong>'+(record?pct(record.sales/record.goal):'—')+'</strong>'+
- (record?'<progress aria-label="'+label+'" max="1" value="'+Math.max(0,record.sales/record.goal)+'"></progress><small>'+money(record.sales)+' de '+money(record.goal)+'</small>':'<div class="empty-track"></div>'+(key==='past'&&a.prior!=null?'<small>'+money(a.prior)+' · Falta la meta al corte</small>':''))+'</div>'
- const diff=ref?points(x.sales/x.goal-ref.sales/ref.goal):'—'
- const note=!x?'La comparación aparecerá al cargar las ventas.':!x.compareCut?'El mes anterior no tiene un día '+x.cut.slice(-2)+'.':!ref?(a.prior!=null?'Falta confirmar la meta vigente al '+date(x.compareCut)+'.':'Falta el acumulado del 01 al '+date(x.compareCut)+'.'): 'Diferencia en puntos porcentuales del avance sobre cada meta.'
+ const progress=(record,label,key)=>'<div class="comp-col"><div class="tag">'+icon(key)+label+'</div><strong>'+(record?.goal?pct(record.sales/record.goal):'—')+'</strong>'+
+ (record?.goal?'<progress aria-label="'+label+'" max="1" value="'+Math.max(0,record.sales/record.goal)+'"></progress><small>'+money(record.sales)+' de '+money(record.goal)+'</small>':'<div class="empty-track"></div>'+(key==='past'&&a.prior!=null?'<small>'+money(a.prior)+' · Falta la meta al corte</small>':''))+'</div>'
+ const diff=ref?.goal&&x?.goal?points(x.sales/x.goal-ref.sales/ref.goal):'—'
+ const note=x&&(!x.goal||(ref&&!ref.goal))?'Falta una meta para comparar el avance.':!x?'La comparación aparecerá al cargar las ventas.':!x.compareCut?'El mes anterior no tiene un día '+x.cut.slice(-2)+'.':!ref?(a.prior!=null?'Falta confirmar la meta vigente al '+date(x.compareCut)+'.':'Falta el acumulado del 01 al '+date(x.compareCut)+'.'): 'Diferencia en puntos porcentuales del avance sobre cada meta.'
  return '<article class="card comparison"><div class="line"><h2>Avance al mismo día</h2><b>'+diff+'</b></div><div class="duo">'+
  progress(ref,'MES ANTERIOR'+(x?.compareCut?' · '+date(x.compareCut)+(ref?' · '+timeLabel(ref):''):''),'past')+progress(x,'MES DEL INFORME'+(x?' · '+date(x.cut)+' · '+timeLabel(x):''),'now')+
  '</div><div class="line note"><small>'+note+'</small>'+(x?.compareCut&&!ref?'<button type="button" id="add-ref">Cargar corte anterior</button>':'')+'</div></article>'
@@ -310,30 +308,30 @@ function render(id){
  const x=rows.find(v=>v.id==id), p=rows.find(v=>v.id===x?.parent)
  const m=x?.month||today.slice(0,7), prev=p?.month||previousMonth(m)
  const a=metrics(x,p)
- const exceptions=Object.keys(calendars[m]?.exceptions||{}).length
+ 
  const scale=Math.max(Number(p?.top[0]?.qty||0),Number(x?.top[0]?.qty||0))||1
- const adj=x?x.goal/x.initial-1:null,ratio=x?x.sales/x.goal:null,delta=x?x.goal-x.sales:null
+ const has=!!x?.goal,both=has&&!!p?.goal,adj=has?x.goal/x.initial-1:null,ratio=has?x.sales/x.goal:null,delta=has?x.goal-x.sales:null
  const kpi=(key,a,b,c)=>'<article class="card stat '+key+'"><div class="tag">'+icon(key)+a+'</div><div class="number">'+(b??'—')+'</div><small>'+c+'</small></article>'
  $('#report').innerHTML=qualityPanel(x,p,a)+'<h2>'+month(m)+(x?' · Corte al '+date(x.cut)+' · '+timeLabel(x):' · Sin datos cargados')+'</h2><section class="slide"><article class="card runway">'+ring(ratio)+
- '<div class="advance-body"><div class="line"><div><strong>Avance mensual</strong><small>Facturación sobre la meta vigente</small></div><b>'+(x?pct(ratio):'—')+'</b></div>'+
- (x?'<progress aria-label="Avance mensual" max="1" value="'+Math.max(0,ratio)+'"></progress>':'<div class="empty-track"></div>')+
+ '<div class="advance-body"><div class="line"><div><strong>Avance mensual</strong><small>Facturación sobre la meta vigente</small></div><b>'+(has?pct(ratio):'—')+'</b></div>'+
+ (has?'<progress aria-label="Avance mensual" max="1" value="'+Math.max(0,ratio)+'"></progress>':'<div class="empty-track"></div>')+
  '<div class="line"><small>0 %</small><small>100 %</small></div></div></article>'+
  '<div class="grid">'+
- kpi('sales','FACTURACIÓN CON IVA',x?money(x.sales):null,'Acumulado desde el día 1')+kpi('goal','META MENSUAL',x?money(x.goal):null,'Objetivo vigente')+
- kpi(x&&delta<=0?'check':'gap',x&&delta<0?'SOBRE LA META':'POR ALCANZAR',x?money(Math.abs(delta)):null,x&&delta<=0?'Meta alcanzada':'Saldo hasta la meta')+'</div>'+
+ kpi('sales','FACTURACIÓN CON IVA',x?money(x.sales):null,'Acumulado desde el día 1')+kpi('goal','META MENSUAL',has?money(x.goal):null,has?'Objetivo vigente':'Meta sin registrar')+
+ kpi(has&&delta<=0?'check':'gap',has&&delta<0?'SOBRE LA META':'POR ALCANZAR',has?money(Math.abs(delta)):null,has&&delta<=0?'Meta alcanzada':'Saldo hasta la meta')+'</div>'+
  '<div class="balance">'+
- kpi('goal','META PROPORCIONAL AL CORTE',x?money(a.target):null,'Según las horas de apertura transcurridas')+
- kpi(trend(a.gap),'DIFERENCIA FRENTE A LA META AL CORTE',x?(a.gap>0?'+':'')+money(a.gap):null,'Facturación menos meta proporcional')+'</div>'+
+ kpi('goal','META PROPORCIONAL AL CORTE',has?money(a.target):null,'Según las horas de apertura transcurridas')+
+ kpi(trend(a.gap),'DIFERENCIA FRENTE A LA META AL CORTE',has?(a.gap>0?'+':'')+money(a.gap):null,'Facturación menos meta proporcional')+'</div>'+
  '<div class="duo pace">'+
  kpi('now','MES TRANSCURRIDO',x?pct(a.elapsed):null,x?hours(a.work.used)+' de '+hours(a.work.total)+' de apertura al corte<progress aria-label="Horas de apertura transcurridas" max="1" value="'+a.elapsed+'"></progress><span id="live-work" data-cut="'+x.cut+'" data-used="'+a.work.used+'"></span>':'Horas de apertura al corte')+
- kpi('goal','CUMPLIMIENTO AL CORTE',a.achieved!=null?pct(a.achieved):null,x?(a.target>0?'Facturado '+money(x.sales)+' sobre '+money(a.target)+' de meta proporcional':'Aún no transcurrieron horas de apertura'):'Ventas sobre la meta proporcional a las horas transcurridas')+
- kpi('sales','VENTAS DEL DÍA',a.dailyRate!=null?pct(a.dailyRate):null,x?(a.work.shift?(a.todaySales!=null?money(a.todaySales)+' de '+money(a.shiftTarget)+' para la jornada'+(a.work.worked>0&&a.work.worked<a.work.shift?' · '+pct(a.todaySales/(x.goal*a.work.worked/a.work.total))+' de la meta hasta esta hora':''):'Meta del día '+money(a.shiftTarget)+' · Falta el detalle diario'):'Día sin apertura programada'):'Ventas del día sobre la meta de la jornada')+
+ kpi('goal','CUMPLIMIENTO AL CORTE',a.achieved!=null?pct(a.achieved):null,has?(a.target>0?'Facturado '+money(x.sales)+' sobre '+money(a.target)+' de meta proporcional':'Aún no transcurrieron horas de apertura'):'Ventas sobre la meta proporcional a las horas transcurridas')+
+ kpi('sales','VENTAS DEL DÍA',a.dailyRate!=null?pct(a.dailyRate):null,has?(a.work.shift?(a.todaySales!=null?money(a.todaySales)+' de '+money(a.shiftTarget)+' para la jornada'+(a.work.worked>0&&a.work.worked<a.work.shift?' · '+pct(a.todaySales/(x.goal*a.work.worked/a.work.total))+' de la meta hasta esta hora':''):'Meta del día '+money(a.shiftTarget)+' · Falta el detalle diario'):'Día sin apertura programada'):a.todaySales!=null?money(a.todaySales):'Ventas del día sobre la meta de la jornada')+
  kpi('chart','PROMEDIO POR DÍA OPERATIVO',a.avg,x?a.days+' días · '+(x.days?'Cantidad informada':'Calendario de la tienda'):'Sin corte')+'</div>'+
- '<small class="schedule-note">Horario de Uruguay · Lun a vie 09:00–18:00 · Sáb 09:00–13:00 · Dom cerrado. Excepciones registradas en el mes · '+exceptions+'.</small></section>'+
+ '<small class="schedule-note">Horario de Uruguay · Lun a vie 09:00–18:00 · Sáb 09:00–13:00 · Dom cerrado.</small></section>'+
  '<section class="slide">'+comparisonCard(x,a)+'<div class="duo sales-diff">'+
  kpi(trend(a.diff),'DIFERENCIA DE FACTURACIÓN',a.diff!=null?(a.diff>0?'+':'')+money(a.diff):null,a.prior!=null?'Al '+date(x.compareCut)+' · '+money(a.prior):'Sin importe comparable')+
- kpi(trend(a.diff),'VARIACIÓN DE FACTURACIÓN',a.variation,a.prior!=null&&a.prior<=0?'Base anterior no positiva':'Respecto al mismo día del mes anterior')+'</div><div class="duo">'+kpi(trend(p?x.goal-p.goal:null),'META FRENTE A '+month(prev).toUpperCase(),p?change(x.goal/p.goal-1):null,p?icon('past')+' '+money(p.goal)+' → '+icon('goal')+' '+money(x.goal):'Sin comparación disponible')+
- kpi('adjust','REAJUSTE DEL MES',x?(adj?change(adj):'Sin variación'):null,x?icon('goal')+' Inicial '+money(x.initial)+' · '+icon(trend(adj))+' Diferencia '+money(x.goal-x.initial):'Meta inicial y diferencia')+'</div></section>'+
+ kpi(trend(a.diff),'VARIACIÓN DE FACTURACIÓN',a.variation,a.prior!=null&&a.prior<=0?'Base anterior no positiva':'Respecto al mismo día del mes anterior')+'</div><div class="duo">'+kpi(trend(both?x.goal-p.goal:null),'META FRENTE A '+month(prev).toUpperCase(),both?change(x.goal/p.goal-1):null,both?icon('past')+' '+money(p.goal)+' → '+icon('goal')+' '+money(x.goal):'Sin comparación disponible')+
+ kpi('adjust','REAJUSTE DEL MES',has?(adj?change(adj):'Sin variación'):null,has?icon('goal')+' Inicial '+money(x.initial)+' · '+icon(trend(adj))+' Diferencia '+money(x.goal-x.initial):'Meta inicial y diferencia')+'</div></section>'+
  '<section class="slide">'+analytics(x,a)+'</section>'+sellerSection(x,p)+'<section class="slide ranking">'+
  '<h2 class="heading">'+icon('chart')+'Los 4 artículos más vendidos</h2><div class="duo">'+ranking(p,'MES ANTERIOR',prev,scale,false)+ranking(x,'MES DEL INFORME',m,scale,true)+'</div></section>'+
  '<footer class="sales-note">Para mejorar la facturación, aplicá las buenas prácticas de vendedor de tienda indicadas en los talleres de capacitación y estrategias comerciales.</footer>'
@@ -342,7 +340,7 @@ function render(id){
  if($('#add-ref'))$('#add-ref').onclick=()=>{
   const f=$('#reference');f.reset()
   f.elements.report.value=x.id
-  f.elements.goal.value=p?p.goal/100:''
+  f.elements.goal.value=p?.goal?p.goal/100:''
   f.querySelector('[role=alert]').textContent=''
   $('#period').textContent='Exportá de Zeta desde el 01/'+date(x.compareCut).slice(3)+' hasta el '+date(x.compareCut)+'.'
   $('#compare-dialog').showModal()
@@ -351,35 +349,41 @@ function render(id){
 }
 function configure(){
  const f=form.elements,m=f.month.value;if(!m)return
- const d=new Date(m+'-01T12:00:00');d.setDate(0)
  const prev=previousMonth(m)
  const old=rows.find(x=>x.month===prev),cur=rows.find(x=>x.month===m)
- const w=old&&workTime(old.cut,cutClock(old))
- const done=old&&Number(old.cut.slice(-2))===d.getDate()&&w.worked===w.shift
- $('#prev').disabled=$('#prev').hidden=!!done
+ const finish=$('#finish-prev'),before=$('#prev')
+ function needPrior(show){
+  before.disabled=before.hidden=!show
+  f.previousGoal.disabled=f.previousGoal.parentElement.hidden=!show
+  finish.textContent=show?'Usar corte guardado':'Completar mes anterior'
+  if(!show)f.previousSales.value=f.previousItems.value=''
+ }
+ finish.hidden=!old||old.complete
+ finish.onclick=()=>needPrior(before.hidden)
+ needPrior(!old)
  $('#prev legend').textContent='Cierre de '+month(prev)
- $('#ready').textContent=done?'✓ Cierre guardado de '+month(prev):old?'El corte anterior es parcial. Cargá el cierre completo.':''
+ $('#ready').textContent=old?'✓ '+month(prev)+' · '+(old.complete?'Cierre guardado':'Corte parcial guardado')+' al '+date(old.cut):'Primera carga · Adjuntá el cierre anterior y el acumulado actual.'
  $('#current').textContent=month(m); f.version.value=cur?.id||0
  f.counter.checked=!!cur?.counterConfirmed
- f.days.value='';f.cutTime.value=''
- f.goal.value=cur?cur.goal/100:'';f.previousGoal.value=old?old.goal/100:''
- $('#hint').textContent=cur?'Meta inicial '+money(cur.initial)+'. Cambiar la vigente registra el reajuste.':'La primera meta guardada será la meta inicial.'
+ f.goal.value=cur?.goal?cur.goal/100:'';f.previousGoal.value=old?.goal?old.goal/100:''
+ $('#hint').textContent=cur?.initial?'Meta inicial '+money(cur.initial)+'. Cambiar la vigente registra el reajuste.':'La primera meta guardada será la meta inicial.'
+ $('#goals').open=$('#options').open=false
  for(const i of form.querySelectorAll('[type=file]'))i.value=''
 }
 async function load(id){
  const r=await fetch('/api');if(r.status===401)return location.reload()
  if(!r.ok)throw Error('No se pudo consultar el historial.')
- const data=await r.json();rows=data.rows;cuts=data.cuts||{};calendars=data.calendars||{};today=data.today;catalog=data.catalog||{}
+ const data=await r.json();rows=data.rows;cuts=data.cuts||{};today=data.today;catalog=data.catalog||{}
  if(data.pending){$('#report').innerHTML='<article class="card empty"><div class="tag">CONFIGURACIÓN INICIAL</div><h2>Falta conectar la base de datos</h2><p>La carga de informes se habilitará cuando esté disponible el almacenamiento permanente.</p></article>';return}
  const select=$('#history');select.replaceChildren()
  for(const x of rows)select.add(new Option(date(x.cut)+' · '+timeLabel(x)+' · #'+x.id,x.id))
  if(rows.length){
-  const last=rows.reduce((a,b)=>a.id>b.id?a:b)
+  const last=rows[0]
   select.value=String(id??last.id)
  }
  select.hidden=$('#print').hidden=$('#size').hidden=$('#download').hidden=!rows.length
  select.onchange=()=>render(select.value)
- if($('#calendar-open'))$('#calendar-open').disabled=false
+ if($('#annual-open'))$('#annual-open').disabled=false
  $('#present').disabled=false;$('#catalog-open').disabled=false;$('#open').disabled=false;render(select.value)
 }
 if(!login){
