@@ -408,3 +408,33 @@ header nav{height:auto;min-height:86px;padding:8px 0;flex-wrap:wrap}
  #annual-dialog table th:nth-child(2){width:40%}
  #annual-dialog th small{font-size:11px}
 }
+
+/* Familias de indicadores. El acabado conserva las vetas metálicas. */
+#report :where(.balance,.pace,.sales-diff,.sales-diff + .duo) .stat,
+#report .card.comparison,#report .grid .stat.check{
+ --from:#e1edf7;--to:#adc6df;--teal:#183f62;--muted:#25435c;
+ --steel:linear-gradient(175deg,var(--from),var(--to));
+ --grain:repeating-linear-gradient(0deg,#ffffff0d 0 1px,transparent 1px 3px,#08284208 3px 4px,transparent 4px 7px);
+ border-color:#204e682e
+}
+#report .pace .now,#report .balance .goal,#report .card.comparison{
+ --from:#d0f2fa;--to:#90cfdf;--teal:#06485e;--muted:#153e51
+}
+#report .pace .sales,#report .sales-diff .stat:last-child,#report .grid .stat.check{
+ --from:#d2f5ef;--to:#86cfc5;--teal:#064946;--muted:#153e41
+}
+#report .balance .stat.up{--from:#d9f5e9;--to:#a6dfcc;border-left-color:#118864;color:#00523a}
+#report .balance .stat.down{--from:#fbecef;--to:#eac3cc;border-left-color:#b23949;color:#781933}
+#report .pace .stat.goal{--from:#10777b;--to:#00414e}
+#report .pace .stat.chart{--from:#486783;--to:#243d58}
+#report .pace .stat:is(.goal,.chart){
+ --teal:#fff;--muted:#f0fbff;color:white;
+ --grain:repeating-linear-gradient(0deg,#ffffff06 0 1px,transparent 1px 4px)
+}
+#report .pace .stat:is(.goal,.chart) .symbol{background:#ffffff21}
+#report .sales-diff + .duo .stat.adjust{--from:#e7e7fa;--to:#b7c1e1;--teal:#28385f;--muted:#293956}
+#report .pace .now progress,#report .comparison progress{background:#edf9fc}
+#report :is(.pace .now,.comparison) progress::-webkit-progress-bar{background:#edf9fc}
+#report .comparison{border-top:3px solid #147c92}
+#report .pace .now #live-work{color:#083f52}
+#annual-dialog .year-units{background:linear-gradient(175deg,#d2f5ef,#86cfc5);color:#103d40}

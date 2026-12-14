@@ -138,6 +138,21 @@ async function exportReport(x,p,scale,page=null){
   glow.addColorStop(0,'#19c7ea');glow.addColorStop(1,'#77ffe2')
   box(78,382,922*fraction,15,glow,7)
  }
+ const tones={
+  sky:['#d0f2fa','#90cfdf'],mint:['#d2f5ef','#86cfc5'],blue:['#e1edf7','#adc6df'],
+  petrol:['#10777b','#00414e'],slate:['#486783','#243d58'],indigo:['#e7e7fa','#b7c1e1'],
+  positive:['#d9f5e9','#a6dfcc'],negative:['#fbecef','#eac3cc']
+ }
+ function tint(l,t,w,h,tone,r=16){
+  const g=c.createLinearGradient(l,t,l,h+t)
+  g.addColorStop(0,tones[tone][0]);g.addColorStop(1,tones[tone][1])
+  box(l,t,w,h,g,r)
+  c.save();c.beginPath();c.roundRect(l,t,w,h,r);c.clip()
+  c.fillStyle='#ffffff09'
+  for(let y=t;y<t+h;y+=4)c.fillRect(l,y,w,1)
+  c.restore()
+ }
+ if(has&&x.sales>=x.goal)tint(540,408,478,90,'mint')
  if(x.sales<x.goal)box(540,408,478,90,'#fbe6ba',15)
  const red=c.createLinearGradient(0,408,0,498)
  ;[[0,'#bf4049'],[.28,'#ae2939'],[.55,'#931d30'],[1,'#681024']].forEach(([t,color])=>red.addColorStop(t,color))
@@ -150,7 +165,7 @@ async function exportReport(x,p,scale,page=null){
  label(has&&x.sales>x.goal?'Sobre la meta':'Por alcanzar',600,438,23,gray)
  label(has?money(x.goal):'—',78,483,35,white,700,440)
  label(has?money(Math.abs(x.goal-x.sales)):'—',560,483,35,ink,700,438)
- steelCard(44,523,992,91)
+
  const timing=[
   ['now','MES TRANSCURRIDO',pct(a.elapsed),hours(a.work.used)+' de '+hours(a.work.total)],
   ['goal','CUMPLIMIENTO AL CORTE',a.achieved==null?'—':pct(a.achieved),has?'Meta '+money(a.target):'Sin meta'],
@@ -159,23 +174,24 @@ async function exportReport(x,p,scale,page=null){
  ]
  timing.forEach(([key,title,value,note],i)=>{
   const left=60+i*247
-  if(i)box(left-10,535,1,66,'#aec1cb',0)
-  mark(key,left,533,20);label(title,left+26,549,16,teal,700,200)
-  label(value,left,579,26,ink,700,222)
-  label(note,left,602,17,gray,500,221)
+  const dark=i===1||i===3,fg=dark?white:ink
+  tint(left-14,523,242,91,['sky','petrol','mint','slate'][i])
+  mark(key,left,533,20,fg);label(title,left+26,549,16,fg,700,192)
+  label(value,left,579,26,fg,700,216)
+  label(note,left,602,17,fg,500,216)
  })
  const salesLines=sellerList(x.sellers)
  const activity=salesLines.filter(r=>r.sales||Number(r.items)||Number(r.receipts))
  const hasRows=activity.length>0
  if(ref){
   if(hasRows){
-   steelCard(44,628,992,110)
+   tint(44,628,992,110,'sky')
    label('Avance al mismo día',70,666,26)
    label(points(pctOf(x)-pctOf(ref)),1008,666,26,teal,700,225,'right')
    label(date(ref.cut)+' '+timeLabel(ref)+' · '+pct(pctOf(ref))+'   /   '+date(x.cut)+' · '+pct(pctOf(x)),70,710,22,gray,600,492)
    label('Diferencia   '+(a.diff>0?'+':'')+money(a.diff)+'   /   '+a.variation,1008,710,22,ink,700,418,'right')
   }else{
-   steelCard(44,628,992,263)
+   tint(44,628,992,263,'sky')
    label('Avance al mismo día',72,674,30)
    label(points(pctOf(x)-pctOf(ref)),1004,674,31,teal,700,280,'right')
    ;[ref,x].forEach((r,i)=>{
@@ -212,7 +228,7 @@ async function exportReport(x,p,scale,page=null){
  c.save()
  if(expand)c.translate(0,-277)
  ;[['Variación de la meta',both?change(x.goal/p.goal-1):'—',both?money(p.goal)+' → '+money(x.goal):'Sin comparación'],['Reajuste del mes',!has?'—':x.goal===x.initial?'Sin variación':change(x.goal/x.initial-1),has?'Inicial '+money(x.initial):'Sin meta']].forEach(([title,value,detail],i)=>{
-  const l=44+508*i;steelCard(l,905,484,130)
+  const l=44+508*i;tint(l,905,484,130,i?'indigo':'blue')
   mark(i?'adjust':trend(both?x.goal-p.goal:null),l+22,917,27)
   label(title,l+61,940,23,gray);label(value,l+22,983,34,teal,700,424);label(detail,l+22,1016,20,ink,500,435)
  })
@@ -304,8 +320,12 @@ async function exportReport(x,p,scale,page=null){
    if(v)box(l+offset,y+55,(458-offset)*Number(v.qty)/scaleQty,6,blue,3)
   }
  })
+ if(has){
+  tint(39,1859,354,47,'sky',11)
+  tint(399,1859,352,47,a.gap<0?'negative':a.gap>0?'positive':'blue',11)
+ }
  if(has)label('Meta al corte  '+money(a.target),48,1888,21,ink,600,338)
- if(has)label('Diferencia  '+(a.gap>0?'+':'')+money(a.gap),400,1888,21,a.gap<0?'#982036':a.gap>0?'#006744':ink,700,335)
+ if(has)label('Diferencia  '+(a.gap>0?'+':'')+money(a.gap),408,1888,21,a.gap<0?'#781933':a.gap>0?'#00523a':ink,700,335)
  label(ref?'pp = puntos porcentuales':'Zeta Software · #'+x.id,1030,1888,19,gray,500,270,'right')
  savePNG()
  function savePNG(){
