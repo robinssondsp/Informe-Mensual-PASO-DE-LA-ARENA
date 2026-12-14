@@ -143,3 +143,47 @@ class Test(unittest.TestCase):
     self.assertIsNone(app.with_comparisons([x,p])[0]['priorUnits']['B'])
     p['units']={'A':'8','B':'3'}
     self.assertEqual(app.with_comparisons([x,p])[0]['priorUnits']['B'],'3')
+
+ def test_seller_import(self):
+    from zeta import parse
+    w=Workbook()
+    s=w.active
+    s.append(['Ventas por Vendedor'])
+    s.append(['Período: 01/02/25 al 07/02/25'])
+    s.append(['Importes con IVA incluido expresados en $'])
+    s.append(['VENDEDOR','NOMBRE','ARTÍCULOS','COMPROBANTES','Total $'])
+    for i,name in enumerate(['MercadoLibre','Mercado Libre Paso de la Arena','DISTRIBUCIÓN','Vendedor A','Vendedor B','Tienda oficial','Sin Vendedor']):
+        s.append([str(i),name,2,1,10 if i<6 else 0])
+    s.append([None,None,14,7,60])
+    out=io.BytesIO()
+    w.save(out)
+    ch,sellers={},[]
+    _,cents,_=parse(out.getvalue(),False,ch,sellers)
+    self.assertEqual(len(sellers),7)
+    self.assertEqual(ch['ml'],2000)
+    self.assertEqual(sellers[3]['name'],'Vendedor A')
+    self.assertEqual(sellers[4]['items'],'2')
+    self.assertEqual(sellers[6]['sales'],0)
+    self.assertEqual(sum(row['sales'] for row in sellers),cents)
+
+ def test_attach_historical_sellers(self):
+    from unittest.mock import patch
+    import json
+    with tempfile.TemporaryDirectory() as td,patch.dict(os.environ,{'DB_FILE':td+'/history.db'}):
+        with TestClient(app.app) as c:
+            c.headers.update({'X-Total':'1'})
+            c.post('/login',data=dict(user='Vendedor',password='clave-de-prueba'))
+            data=dict(month='2025-02',cut='2025-02-07',goal=100000,sales=60090,top=[])
+            with app.db() as q:
+                q('INSERT INTO total_informes(mes,datos) VALUES(?,?)',data['month'],json.dumps(data))
+            def send(day):
+                return c.post('/sellers',data={'report':'1'},files={'sales':('sales.xlsx',book('02',day,False))})
+            self.assertEqual(send(6).status_code,422)
+            self.assertEqual(send(7).status_code,200)
+            self.assertEqual(send(7).status_code,422)
+            result=c.get('/api').json()
+            self.assertEqual(len(result['rows']),1)
+            self.assertEqual(len(result['rows'][0]['sellers']),6)
+            self.assertEqual(result['rows'][0]['sales'],60090)
+            with app.db() as q:
+                self.assertEqual(json.loads(q('SELECT datos FROM total_informes WHERE id=1').fetchone()[0]),data)

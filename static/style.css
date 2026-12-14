@@ -209,3 +209,36 @@ header nav{height:auto;min-height:86px;padding:8px 0;flex-wrap:wrap}
  #branch-logo{width:34px;height:34px}
  .branch strong{font-size:16px}
 }
+
+.shop-icon{width:1.25em;height:1.25em;vertical-align:-.27em;margin-right:.42em;flex:none}
+.branch strong,.login .tag{display:flex;align-items:center}
+.seller-area{margin:16px 0}
+.seller-area details,.seller-area form{margin-top:16px}
+.seller-scroll{overflow-x:auto;margin:14px 0 0}
+.seller-table{width:100%;border-collapse:collapse;font-size:14px;text-align:right}
+.seller-table th,.seller-table td{padding:10px;border-bottom:1px solid #b9ced8;white-space:nowrap}
+.seller-table :is(th,td):first-child{text-align:left;white-space:normal;min-width:160px;overflow-wrap:anywhere;font-weight:650}
+.seller-table td:nth-child(4){font-weight:bold;color:#00566a}
+.seller-table thead{background:#12475b;color:white}
+.seller-table tbody tr:nth-child(even){background:#ffffff8c}
+.seller-table tfoot{font-weight:bold;background:#c4e3ee}
+.seller-table small{font-size:11px}
+.presenting .optional-detail{display:none}
+@media(max-width:760px){
+ .seller-table{font-size:12px}
+ .seller-table th,.seller-table td{padding:8px 5px}
+ .seller-table :is(td,th):first-child{min-width:112px}
+}
+@media print{
+ .optional-detail{display:none}
+ #report .seller-area .card{break-inside:auto}
+ .seller-area{break-before:page}
+ .seller-scroll{overflow:visible}
+ .seller-table{font-size:11px}
+ .seller-table tr{break-inside:avoid}
+ .seller-table td,.seller-table th{padding:5px}
+}
+.seller-tools{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin:10px 0}
+.seller-tools>*{font-size:14px;padding:9px 12px}
+.presenting .seller-tools{display:none}
+@media print{.seller-tools{display:none}}

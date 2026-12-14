@@ -1,4 +1,5 @@
 const symbols={
+ shop:'M3 10v11h18V10M2 10l2-7h16l2 7q-2 4-5 0-2 4-5 0-2 4-5 0-3 4-5 0M9 21v-6h6v6',
  sales:'M5 22V2l3 2 4-2 4 2 3-2v20l-3-2-4 2-4-2z M9 8h6m-6 4h6m-6 4h3',
  goal:'M22 12a10 10 0 1 1-10-10 M18 12a6 6 0 1 1-6-6 M12 12L22 2m-5 1v4h4',
  gap:'M5 3h14M5 21h14M7 3v4l10 10v4M17 3v4L7 17v4',
@@ -125,7 +126,7 @@ function analytics(x,a){
  const donut=a.valid?`<svg class="donut" viewBox="0 0 120 120" aria-hidden="true"><g fill="none" stroke-width="18" transform="rotate(-90 60 60)">${slices}</g><text x="60" y="65" text-anchor="middle">100 %</text></svg>`:''
  return `<div class="duo analytics"><article class="card"><h2>${icon('chart')} Facturación acumulada</h2><div class="legend">${legend}</div>
  ${x?lineChart(a):'<p>Sin cortes guardados</p>'}
- <small>Pesos por día del mes. Los puntos indican importes registrados. Las líneas unen cortes disponibles.</small>
+ <small>Cada punto suma las ventas desde el día 1 hasta esa fecha. Las líneas unen los cortes registrados.</small>
  ${a.conflict?'<small>El detalle anterior difiere del corte comparable. Se muestran solo los cortes de Zeta para ese mes.</small>':''}
  </article><article class="card"><h2>${icon('pie')} Participación por canal</h2>${donut}${list||'<p>Este corte no contiene desglose por canal.</p>'}
  ${list&&!a.valid?'<small>Sin porcentajes por importes negativos o total no positivo.</small>':''}
@@ -135,13 +136,51 @@ function points(x){
  const n=Math.round(x*10000)/100
  return (n>0?'+':'')+n.toLocaleString('es-UY',{minimumFractionDigits:2,maximumFractionDigits:2})+' pp'
 }
+function sellerName(row){
+ return row.name||('Código '+row.code)
+}
+function sellerList(data){
+ return [...(data||[])].sort((a,b)=>b.sales-a.sales)
+}
+function sellerTable(data,total){
+ const fmt=n=>n==null?'—':Number(n).toLocaleString('es-UY')
+ const sum=k=>data.every(r=>r[k]!=null)?fmt(data.reduce((s,r)=>s+Math.round(Number(r[k])*100),0)/100):'—'
+ const rows=sellerList(data).map(r=>`<tr><td>${safe(sellerName(r))}${r.code&&r.name?'<small>Cód. '+safe(r.code)+'</small>':''}</td><td>${fmt(r.items)}</td><td>${fmt(r.receipts)}</td><td>${money(r.sales)}</td><td>${total>0?pct(r.sales/total):'—'}</td></tr>`).join('')
+ return `<div class="seller-scroll" tabindex="0"><table class="seller-table"><thead><tr><th>Vendedor o canal</th><th>Artículos</th><th>Comprobantes</th><th>Venta con IVA</th><th>Participación</th></tr></thead><tbody>${rows}</tbody><tfoot><tr><th>Total</th><td>${sum('items')}</td><td>${sum('receipts')}</td><td>${money(total)}</td><td>${total>0?'100 %':'—'}</td></tr></tfoot></table></div>`
+}
+function sellerSection(x){
+ if(!x)return ''
+ const pages=Math.ceil((x.sellers?.length||0)/25)
+ const detail=pages?'<div class="seller-tools">'+(pages>1?'<select id="seller-page" aria-label="Página del detalle">'+Array.from({length:pages},(_,i)=>'<option value="'+i+'">Página '+(i+1)+' de '+pages+'</option>').join('')+'</select>':'')+'<button type="button" id="seller-png">Descargar detalle PNG</button></div>':''
+ const body=x.sellers?.length?sellerTable(x.sellers,x.sales):`<form id="attach-sellers"><small>El corte conserva los totales, sin filas individuales. Adjuntá Ventas por Vendedor del 01 al ${date(x.cut)} con IVA incluido en pesos. Se comprobarán las fechas y el total.</small><label>Planilla de Zeta<input type="file" name="sales" accept=".xls,.xlsx" required></label><input type="hidden" name="report" value="${Number(x.id)}"><p role="alert"></p><button>Agregar desglose al corte</button></form>`
+ const prev=x.comparisonSellers?.length?`<details><summary>Mismo día del mes anterior · ${date(x.comparison.cut)}</summary>${sellerTable(x.comparisonSellers,x.comparison.sales)}</details>`:''
+ return `<section class="${x.sellers?.length?'slide':'optional-detail'} seller-area"><article class="card"><h2>${icon('sales')} Ventas por vendedor y canal</h2><small>Del 01 al ${date(x.cut)} · UYU con IVA</small>${detail}${body}${prev}</article></section>`
+}
+function bindSellers(x){
+ const btn=$('#seller-png')
+ if(btn)btn.onclick=()=>exportReport(x,null,Number($('#size').value),Number($('#seller-page')?.value||0))
+ const f=$('#attach-sellers')
+ if(!f)return
+ f.onsubmit=async e=>{
+  e.preventDefault()
+  const error=f.querySelector('[role=alert]'),b=f.querySelector('button')
+  b.disabled=true;error.textContent=''
+  try{
+   const r=await post('/sellers',new FormData(f))
+   if(r.status===401)return location.reload()
+   const data=await r.json()
+   if(!r.ok)throw Error(data.detail||'Revisá el archivo.')
+   await load(data.id)
+  }catch(err){error.textContent=err.message}finally{b.disabled=false}
+ }
+}
 function comparisonCard(x,a){
  const ref=x?.comparison
  const progress=(record,label,key)=>'<div class="comp-col"><div class="tag">'+icon(key)+label+'</div><strong>'+(record?pct(record.sales/record.goal):'—')+'</strong>'+
  (record?'<progress aria-label="'+label+'" max="1" value="'+Math.max(0,record.sales/record.goal)+'"></progress><small>'+money(record.sales)+' de '+money(record.goal)+'</small>':'<div class="empty-track"></div>'+(key==='past'&&a.prior!=null?'<small>'+money(a.prior)+' · Falta la meta al corte</small>':''))+'</div>'
  const diff=ref?points(x.sales/x.goal-ref.sales/ref.goal):'—'
  const note=!x?'La comparación aparecerá al cargar las ventas.':!x.compareCut?'El mes anterior no tiene un día '+x.cut.slice(-2)+'.':!ref?(a.prior!=null?'Falta confirmar la meta vigente al '+date(x.compareCut)+'.':'Falta el acumulado del 01 al '+date(x.compareCut)+'.'): 'Diferencia en puntos porcentuales del avance sobre cada meta.'
- return '<article class="card comparison"><div class="line"><h2>'+icon('compare')+'Avance al mismo día</h2><b>'+icon(trend(ref?x.sales/x.goal-ref.sales/ref.goal:null))+' '+diff+'</b></div><div class="duo">'+
+ return '<article class="card comparison"><div class="line"><h2>Avance al mismo día</h2><b>'+diff+'</b></div><div class="duo">'+
  progress(ref,'MES ANTERIOR'+(x?.compareCut?' · '+date(x.compareCut):''),'past')+progress(x,'MES DEL INFORME'+(x?' · '+date(x.cut):''),'now')+
  '</div><div class="line note"><small>'+note+'</small>'+(x?.compareCut&&!ref?'<button type="button" id="add-ref">Cargar corte anterior</button>':'')+'</div></article>'
 }
@@ -159,15 +198,16 @@ function render(id){
  (x?'<progress aria-label="Avance mensual" max="1" value="'+Math.max(0,ratio)+'"></progress>':'<div class="empty-track"></div>')+
  '<div class="line"><small>0 %</small><small>100 %</small></div></div></article>'+
  '<div class="duo pace">'+
- kpi('now','MES TRANSCURRIDO',x?pct(a.elapsed):null,x?a.day+' de '+a.length+' días calendario · Meta alcanzada '+pct(ratio)+'<progress aria-label="Tiempo del mes transcurrido" max="1" value="'+a.elapsed+'"></progress>':'Días calendario al corte')+
+ kpi('now','MES TRANSCURRIDO',x?pct(a.elapsed):null,x?a.day+' de '+a.length+' días calendario al corte · Meta alcanzada '+pct(ratio)+'<progress aria-label="Tiempo del mes transcurrido" max="1" value="'+a.elapsed+'"></progress>':'Días calendario al corte')+
  kpi('sales','PROMEDIO POR DÍA OPERATIVO',a.avg,x?a.days+' días · '+(x.days?'Cantidad informada':'Lunes a sábado, sin descontar feriados'):'Sin corte')+'</div></section>'+
  '<section class="slide">'+comparisonCard(x,a)+'<div class="duo sales-diff">'+
  kpi(trend(a.diff),'DIFERENCIA DE FACTURACIÓN',a.diff!=null?(a.diff>0?'+':'')+money(a.diff):null,a.prior!=null?'Al '+date(x.compareCut)+' · '+money(a.prior):'Sin importe comparable')+
  kpi(trend(a.diff),'VARIACIÓN DE FACTURACIÓN',a.variation,a.prior!=null&&a.prior<=0?'Base anterior no positiva':'Respecto al mismo día del mes anterior')+'</div><div class="duo">'+kpi(trend(p?x.goal-p.goal:null),'META FRENTE A '+month(prev).toUpperCase(),p?change(x.goal/p.goal-1):null,p?icon('past')+' '+money(p.goal)+' → '+icon('goal')+' '+money(x.goal):'Sin comparación disponible')+
  kpi('adjust','REAJUSTE DEL MES',x?(adj?change(adj):'Sin variación'):null,x?icon('goal')+' Inicial '+money(x.initial)+' · '+icon(trend(adj))+' Diferencia '+money(x.goal-x.initial):'Meta inicial y diferencia')+'</div></section>'+
- '<section class="slide">'+analytics(x,a)+'</section><section class="slide ranking">'+
+ '<section class="slide">'+analytics(x,a)+'</section>'+sellerSection(x)+'<section class="slide ranking">'+
  '<h2 class="heading">'+icon('chart')+'Los 4 artículos más vendidos</h2><div class="duo">'+ranking(p,'MES ANTERIOR',prev,scale,false)+ranking(x,'MES DEL INFORME',m,scale,true)+'</div><small class="rank-note">Barras en la misma escala. La variación compara unidades del mismo SKU con el período indicado.</small></section>'+
  '<footer>'+(x?'Zeta Software · Ventas por vendedor con IVA y artículos por cantidad · Guardado el '+date(x.saved.slice(0,10))+' a las '+x.saved.slice(11,19):'Para crear el primer informe, usá Subir datos y adjuntá las ventas por vendedor y por artículo de ambos meses.')+'</footer>'
+ bindSellers(x)
  if($('#add-ref'))$('#add-ref').onclick=()=>{
   const f=$('#reference');f.reset()
   f.elements.report.value=x.id

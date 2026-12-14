@@ -136,6 +136,14 @@ def dashboard():
     with db() as q:
         rows=[dict(json.loads(s),id=i) for i,s in q("SELECT id,datos FROM total_informes WHERE substr(mes,1,5)<>'foto:' ORDER BY mes DESC,id DESC").fetchall()]
         catalog=photo_index(q)
+    # Adjuntos de cortes antiguos sin modificar sus registros históricos.
+    extras={r['detailOf']:r for r in rows if 'detailOf' in r}
+    rows=[r for r in rows if 'detailOf' not in r]
+    for r in rows:
+        extra=extras.get(r['id'])
+        if extra:
+            r['sellers']=extra['sellers']
+            r['channels']=extra['channels']
     cuts={}
     for r in sorted(rows,key=lambda row:row['id']):
         cuts[r['cut']]=r['sales']
@@ -161,6 +169,7 @@ def with_comparisons(records):
         report.pop('units',None)
         parent=by_id.get(row.get('parent'))
         same=sources.get(target)
+        if same and same.get('sellers'):report['comparisonSellers']=same['sellers']
         for key,base in [('sameUnits',same),('priorUnits',parent)]:
             if not base:continue
             known=base.get('units') or {v['code']:v['qty'] for v in base.get('top',[])}
@@ -169,7 +178,8 @@ def with_comparisons(records):
     return reports
 
 def add_reference(report_id,goal,data,items=None):
-    dates,cents,_=parse(data,False)
+    sellers=[]
+    dates,cents,_=parse(data,False,{},sellers)
     goal=int(number(goal)*100)
     if goal<=0:raise ValueError('La meta vigente al corte debe ser positiva.')
     with db() as q:
@@ -183,7 +193,7 @@ def add_reference(report_id,goal,data,items=None):
         m=target[:7]
         for (raw,) in q('SELECT datos FROM total_informes WHERE mes IN (?,?)',m,'ref:'+m).fetchall():
             if json.loads(raw)['cut']==target:raise ValueError('Ya hay un corte para esa fecha. Actualizá la página.')
-        record=dict(reference=True,cut=target,goal=goal,sales=cents,saved=datetime.now(zone).isoformat(timespec='seconds'))
+        record=dict(reference=True,sellers=sellers,cut=target,goal=goal,sales=cents,saved=datetime.now(zone).isoformat(timespec='seconds'))
         if items:
             period,_,skus=parse(items,True)
             if period!=dates:raise ValueError('Las fechas de artículos no coinciden con la comparación.')
@@ -200,6 +210,35 @@ async def comparison(req:Request):
             items=form.get('items')
             raw=await items.read(10485761) if getattr(items,'filename',None) else None
             return await run_in_threadpool(add_reference,int(form.get('report','0')),form.get('goal',''),await f.read(10485761),raw)
+    except ValueError as e:raise HTTPException(422,str(e))
+
+def attach_sellers(report_id,data):
+    channels,sellers={},[]
+    dates,cents,_=parse(data,False,channels,sellers)
+    with db() as q:
+        if url:q('SELECT pg_advisory_xact_lock(2596190, 174)')
+        else:q('BEGIN IMMEDIATE')
+        record=q('SELECT datos FROM total_informes WHERE id=?',report_id).fetchone()
+        r=json.loads(record[0]) if record else {}
+        if not r.get('month'):raise ValueError('Informe inexistente.')
+        tag='vend:'+str(report_id)
+        if 'sellers' in r or q('SELECT id FROM total_informes WHERE mes=?',tag).fetchone():
+            raise ValueError('Este corte ya tiene desglose. Actualizá la página.')
+        if dates!=[date.fromisoformat(r['month']+'-01'),date.fromisoformat(r['cut'])] or cents!=r['sales']:
+            raise ValueError('Las fechas o el total con IVA no coinciden con el corte seleccionado.')
+        if r.get('counterConfirmed'):
+            channels['counter']=channels.get('counter',0)+channels.pop('sellers',0)
+        extra=dict(detailOf=report_id,sellers=sellers,channels=channels)
+        q('INSERT INTO total_informes(mes,datos) VALUES(?,?)',tag,json.dumps(extra,ensure_ascii=False))
+    return {'id':report_id}
+
+@app.post('/sellers',dependencies=[Depends(auth)])
+async def sellers_file(req:Request):
+    try:
+        async with req.form(max_files=1,max_fields=1) as form:
+            f=form.get('sales')
+            if not getattr(f,'filename',None):raise ValueError('Seleccioná Ventas por Vendedor.')
+            return await run_in_threadpool(attach_sellers,int(form.get('report','0')),await f.read(10485761))
     except ValueError as e:raise HTTPException(422,str(e))
 
 def save(m,form,files,daily=None,prior_daily=None):

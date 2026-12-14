@@ -38,7 +38,7 @@ def read(data):
     except Exception:
         raise ValueError('Excel inválido o demasiado grande. Usá el XLSX o XLS original de Zeta.')
 
-def parse(data, items, channels=None):
+def parse(data, items, channels=None, sellers=None):
     rows=read(data)
     title=' '.join(norm(v) for r in rows[:4] for v in r)
     kind='ARTICULO' if items else 'VENDEDOR'
@@ -67,14 +67,21 @@ def parse(data, items, channels=None):
         total+=amount
         if not items and channels is not None:
             name=' '.join(norm(d['NOMBRE']).split())
-            if name in ('MERCADO LIBRE PASO DE LA ARENA','MERCADO LIBRE','MELI','MELI PDLA'):
+            if re.match(r'^(MERCADO ?LIBRE|MELI)($|[ -])',name):
                 key='ml'
-            elif name=='DISTRIBUCION':key='dist'
+            elif re.match(r'^DISTRIBUCION($|[ -])',name):key='dist'
             elif name=='MOSTRADOR':key='counter'
             elif 'IMPORTADORES' in name or 'TIENDA OFICIAL' in name:key='official'
-            elif 'MERCADO LIBRE' in name or not name or name=='SIN VENDEDOR':key='other'
+            elif not name or name=='SIN VENDEDOR':key='other'
             else:key='sellers'
             channels[key]=channels.get(key,0)+int(amount*100)
+            if sellers is not None:
+                def qty(field):
+                    value=d.get(field)
+                    return str(number(value)) if value not in ('',None) else None
+                sellers.append(dict(code=str(d[kind] if d[kind] is not None else '').strip(),
+                    name=str(d['NOMBRE'] or '').strip(),sales=int(amount*100),
+                    items=qty('ARTICULOS'),receipts=qty('COMPROBANTES')))
         if items:
             code=str(d[kind] or '').strip().upper()
             if not code:raise ValueError(f'Falta el SKU en la fila {j}.')
@@ -85,7 +92,8 @@ def parse(data, items, channels=None):
 
 def pair(sales,products,month,complete,today):
     channels={}
-    dates,cents,_=parse(sales,False,channels)
+    sellers=[]
+    dates,cents,_=parse(sales,False,channels,sellers)
     other,_,skus=parse(products,True)
     if dates!=other:raise ValueError('Las dos planillas deben tener las mismas fechas.')
     a,b=dates
@@ -94,7 +102,7 @@ def pair(sales,products,month,complete,today):
     if complete and b.day!=calendar.monthrange(b.year,b.month)[1]:
         raise ValueError('El mes anterior debe incluir hasta el último día calendario.')
     best=sorted((v for v in skus.values() if v['qty']>0),key=lambda v:(-v['qty'],v['code']))[:4]
-    return dict(month=month,cut=b.isoformat(),sales=cents,channels=channels,units={k:str(v['qty']) for k,v in skus.items()},top=[dict(x,qty=str(x['qty'])) for x in best])
+    return dict(month=month,cut=b.isoformat(),sales=cents,channels=channels,sellers=sellers,units={k:str(v['qty']) for k,v in skus.items()},top=[dict(x,qty=str(x['qty'])) for x in best])
 
 def daily_totals(data,cut,sales):
     rows=read(data)

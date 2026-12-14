@@ -1,11 +1,11 @@
-async function exportReport(x,p,scale){
+async function exportReport(x,p,scale,page=null){
  if(!x)return
  const totalLogo=$('#total-logo'),branchLogo=$('#branch-logo')
  const pictures=new Map(),button=$('#download')
  button.disabled=true;$('#error').textContent=''
  try{
   await Promise.all([totalLogo.decode(),branchLogo.decode()])
-  const ids=new Set([...(p?.top||[]),...x.top].map(v=>photoId(v.code)).filter(Boolean))
+  const ids=page!=null?[]:new Set([...(p?.top||[]),...x.top].map(v=>photoId(v.code)).filter(Boolean))
   await Promise.all([...ids].map(async id=>{
    const img=new Image();img.src='/photos/'+id;await img.decode();pictures.set(id,img)
   }))
@@ -74,10 +74,36 @@ async function exportReport(x,p,scale){
  c.beginPath();c.roundRect(271,33,50,50,9);c.clip()
  c.drawImage(branchLogo,271,33,50,50)
  c.restore()
- label('24 Grados - Paso de la Arena',338,68,27,white,600,365)
+ mark('shop',344,39,38,white)
+ label('Paso de la Arena',398,69,31,white,600,300)
  label('UYU',1026,72,23,'#a0e4f4',700,140,'right')
- label('Informe semanal',52,158,52,white,700)
+ label(page==null?'Informe semanal':'Detalle de ventas',52,158,52,white,700)
  label('Corte al '+date(x.cut),1026,153,27,white,500,320,'right')
+ if(page!=null){
+  const lines=sellerList(x.sellers),start=page*25
+  steelCard(44,236,992,1608)
+  label('Ventas por vendedor y canal',72,300,37)
+  label('UYU con IVA   /   '+date(x.cut),1007,298,23,gray,600,340,'right')
+  box(66,335,948,62,ink,10)
+  const cols=[86,595,733,907,999]
+  ;['Nombre en Zeta','Artículos','Comprob.','Ventas','%'].forEach((title,j)=>label(title,cols[j],374,20,white,600,350,j?'right':'left'))
+  const fmt=n=>n==null?'—':Number(n).toLocaleString('es-UY')
+  lines.slice(start,start+25).forEach((row,i)=>{
+   const y=438+53*i
+   if(i%2===0)box(66,y-32,948,49,'#dfeef4',6)
+   label((row.code?row.code+' · ':'')+(row.name||'Sin nombre'),86,y,20,ink,600,385)
+   label(fmt(row.items),595,y,21,gray,500,104,'right')
+   label(fmt(row.receipts),733,y,21,gray,500,115,'right')
+   label(money(row.sales),907,y,21,teal,700,162,'right')
+   label(x.sales>0?pct(row.sales/x.sales):'—',999,y,18,ink,500,85,'right')
+  })
+  label('Facturación total del corte',77,1800,30)
+  label(money(x.sales),1006,1800,34,teal,700,490,'right')
+  label('Zeta Software    /    Informe #'+x.id,48,1890,20,gray)
+  label('Página '+(page+1)+' de '+Math.ceil(lines.length/25),1030,1890,20,gray,500,480,'right')
+  savePNG()
+  return
+ }
  const a=metrics(x,p)
  steelCard(44,226,992,284,true)
  const ice='#c2f5ff'
@@ -104,36 +130,72 @@ async function exportReport(x,p,scale){
  mark('sales',554,538,25)
  label('PROMEDIO DIARIO  ·  '+a.days+(x.days?' DÍAS INFORMADOS':' DÍAS DE LUN A SÁB'),589,557,17,teal,700,425)
  label(a.avg,554,594,27)
- steelCard(44,628,992,263)
- mark('compare',72,648,31);label('Avance al mismo día',116,674,30)
- mark(trend(ref?pctOf(x)-pctOf(ref):null),707,645,33)
- label(ref?points(pctOf(x)-pctOf(ref)):'—',1004,674,31,teal,700,250,'right')
- ;[ref,x].forEach((r,i)=>{
-  const l=72+482*i,cut=r?.cut||x.compareCut
-  mark(i?'now':'past',l,695,24)
-  label((i?'ACTUAL':'ANTERIOR')+(cut?'   /   '+date(cut):''),l+33,715,19,teal)
-  label(r?pct(pctOf(r)):'—',l,760,34)
-  bar(l,773,440,r?pctOf(r):0,i?blue:'#577389')
-  label(r?money(r.sales)+' de '+money(r.goal):a.prior!=null?money(a.prior)+' · Sin meta al corte':'Sin corte comparable',l,819,21,ink,500,441)
- })
- label('Diferencia de facturación',72,866,22,gray)
- label(a.diff==null?'Sin dato comparable':(a.diff>0?'+':'')+money(a.diff)+'     /     '+a.variation,1004,866,28,teal,700,604,'right')
+ const salesLines=sellerList(x.sellers)
+ const activity=salesLines.filter(r=>r.sales||Number(r.items)||Number(r.receipts))
+ const hasRows=activity.length>0
+ if(ref){
+  if(hasRows){
+   steelCard(44,628,992,110)
+   label('Avance al mismo día',70,666,26)
+   label(points(pctOf(x)-pctOf(ref)),1008,666,26,teal,700,225,'right')
+   label(date(ref.cut)+'   '+pct(pctOf(ref))+'   /   '+date(x.cut)+'   '+pct(pctOf(x)),70,710,22,gray,600,492)
+   label('Diferencia   '+(a.diff>0?'+':'')+money(a.diff)+'   /   '+a.variation,1008,710,22,ink,700,418,'right')
+  }else{
+   steelCard(44,628,992,263)
+   label('Avance al mismo día',72,674,30)
+   label(points(pctOf(x)-pctOf(ref)),1004,674,31,teal,700,280,'right')
+   ;[ref,x].forEach((r,i)=>{
+    const l=72+482*i
+    mark(i?'now':'past',l,695,24)
+    label((i?'ACTUAL':'ANTERIOR')+'   /   '+date(r.cut),l+33,715,19,teal)
+    label(pct(pctOf(r)),l,760,34)
+    bar(l,773,440,pctOf(r),i?blue:'#577389')
+    label(money(r.sales)+' de '+money(r.goal),l,819,21,ink,500,441)
+   })
+   label('Diferencia de facturación',72,866,22,gray)
+   label((a.diff>0?'+':'')+money(a.diff)+'     /     '+a.variation,1004,866,28,teal,700,604,'right')
+  }
+ }
+ if(hasRows){
+  const top=ref?750:628,limit=ref?8:14
+  steelCard(44,top,992,891-top)
+  const subset=activity.slice(0,limit)
+  if(activity.length>limit){
+   const more=activity.slice(limit-1)
+   subset[limit-1]={name:'Otras filas ('+more.length+')',sales:more.reduce((n,r)=>n+r.sales,0)}
+  }
+  label('Ventas por vendedor y canal',68,top+30,23)
+  label('Con movimiento  ·  UYU con IVA',1011,top+30,18,gray,500,400,'right')
+  const n=Math.ceil(subset.length/2)
+  const step=Math.min(ref?23:30,(891-top-45)/n)
+  subset.forEach((r,i)=>{
+   const l=68+(i<n?0:488),y=top+34+step*(i%n+1)
+   label(sellerName(r),l,y,ref?17:19,ink,500,298)
+   label(money(r.sales),l+453,y,ref?17:19,teal,700,149,'right')
+  })
+ }
+ const expand=!ref&&!hasRows
+ c.save()
+ if(expand)c.translate(0,-277)
  ;[['Variación de la meta',p?change(x.goal/p.goal-1):'—',p?money(p.goal)+' → '+money(x.goal):'Sin meta anterior'],['Reajuste del mes',x.goal===x.initial?'Sin variación':change(x.goal/x.initial-1),'Inicial '+money(x.initial)]].forEach(([title,value,detail],i)=>{
   const l=44+508*i;steelCard(l,905,484,130)
   mark(i?'adjust':trend(p?x.goal-p.goal:null),l+22,917,27)
   label(title,l+61,940,23,gray);label(value,l+22,983,34,teal,700,424);label(detail,l+22,1016,20,ink,500,435)
  })
- steelCard(44,1049,484,252)
+ c.restore()
+ c.save()
+ if(expand)c.translate(0,-277)
+ steelCard(44,1049,484,expand?529:252)
  label('Acumulado por día de corte',64,1084,24)
  label(a.conflict?'● Anterior (cortes)':'● Anterior',65,1114,19,'#926020')
  label('● Actual',288,1114,19,teal)
  const {max,min,last}=bounds(a.series)
- const X=d=>160+(d-1)*340/(last-1),Y=v=>1135+121*(max-v)/(max-min)
+ const X=d=>160+(d-1)*340/(last-1),Y=v=>1135+(expand?388:121)*(max-v)/(max-min)
  for(const v of [max,(max+min)/2,min]){
   box(158,Y(v),345,1,'#a7c1cd',0)
   label((v/100).toLocaleString('es-UY',{notation:'compact',maximumFractionDigits:1}),149,Y(v)+6,17,gray,500,89,'right')
  }
- for(const d of new Set([1,Math.ceil(last/2),last]))label(d,X(d),1285,18,gray,600,36,'center')
+ for(const d of new Set([1,Math.ceil(last/2),last]))label(d,X(d),expand?1552:1285,18,gray,600,36,'center')
  a.series.forEach((data,i)=>{
   c.save();c.strokeStyle=c.fillStyle=i?teal:'#926020';c.lineWidth=3
   c.setLineDash(i?[]:[6,4]);c.beginPath()
@@ -142,23 +204,34 @@ async function exportReport(x,p,scale){
   for(const [d,v] of data){c.beginPath();c.arc(X(d),Y(v),i?4:6,0,Math.PI*2);c.fill()}
   c.restore()
  })
- steelCard(552,1049,484,252)
+ steelCard(552,1049,484,expand?529:252)
  label('Participación por canal',573,1084,24)
- if(!a.channels.length)label('Sin desglose en este corte',574,1176,22,gray)
+ if(!a.channels.length)label('Sin desglose en este corte',574,expand?1300:1176,22,gray)
+ if(expand&&a.valid){
+  let t=-Math.PI/2
+  for(const ch of a.channels){
+   const next=t+2*Math.PI*ch.value/x.sales
+   if(next>t){
+    c.save();c.lineWidth=30;c.strokeStyle=ch.color;c.beginPath();c.arc(794,1201,88,t,next);c.stroke();c.restore()
+   }
+   t=next
+  }
+ }
  let start=-Math.PI/2
  a.channels.forEach((ch,i)=>{
-  const share=a.valid?ch.value/x.sales:0,y=1120+i*32
-  if(share>0){
+  const share=a.valid?ch.value/x.sales:0,y=expand?1341+i*40:1120+i*32
+  if(share>0&&!expand){
    c.save();c.lineWidth=18;c.strokeStyle=ch.color;c.beginPath()
    const end=start+share*Math.PI*2
    c.arc(621,1190,45,start,end);c.stroke();c.restore();start=end
   }
-  const left=a.valid?690:575
+  const left=a.valid&&!expand?690:575
   box(left,y-14,12,12,ch.color,6)
   label(ch.name,left+18,y,18,ink,600,111)
   label(money(ch.value),932,y,17,gray,600,109,'right')
   label(a.valid?pct(share):'—',1021,y,17,ink,700,83,'right')
  })
+ c.restore()
  mark('chart',48,1317,31);label('Los 4 artículos más vendidos',97,1344,31)
  const scaleQty=Math.max(Number(p?.top[0]?.qty||0),Number(x.top[0]?.qty||0))||1
  ;[p,x].forEach((r,i)=>{
@@ -197,11 +270,14 @@ async function exportReport(x,p,scale){
   }
  })
  label('Zeta Software   /   Informe #'+x.id,48,1890,20,gray)
- label('pp = puntos porcentuales',1030,1890,20,gray,500,480,'right')
+ if(ref)label('pp = puntos porcentuales',1030,1890,20,gray,500,480,'right')
+ savePNG()
+ function savePNG(){
  canvas.toBlob(blob=>{
   if(!blob){$('#error').textContent='No se pudo generar la imagen.';return}
   const a=document.createElement('a')
-  a.href=URL.createObjectURL(blob);a.download='TOTAL_'+x.cut+'_'+canvas.width+'x'+canvas.height+'.png'
+  a.href=URL.createObjectURL(blob);a.download='TOTAL_'+(page!=null?'vendedores_'+(page+1)+'_':'')+x.cut+'_'+canvas.width+'x'+canvas.height+'.png'
   a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
  },'image/png')
+}
 }
