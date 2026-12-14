@@ -210,3 +210,42 @@ class Test(unittest.TestCase):
     self.assertEqual(app.with_comparisons([current,prev])[0]['priorClose'],100)
     current['cut']='2026-12-07'
     self.assertNotIn('priorClose',app.with_comparisons([current,prev])[0])
+
+ def test_calendar_config(self):
+    from unittest.mock import patch
+    import json
+    with tempfile.TemporaryDirectory() as td,patch.dict(os.environ,{'DB_FILE':td+'/cal.db'}):
+        with TestClient(app.app) as c:
+            c.headers.update({'X-Total':'1'})
+            def save(changes,version=0):
+                return c.post('/calendar',data={'month':'2026-12','version':version,'changes':json.dumps(changes)})
+            self.assertEqual(save({}).status_code,401)
+            c.post('/login',data=dict(user='Vendedor',password='clave-de-prueba'))
+            self.assertEqual(save({'2026-11-03':[]}).status_code,422)
+            self.assertEqual(save({'2026-12-02':['18:00','10:00']}).status_code,422)
+            self.assertEqual(save({'2026-12-25':[],'2026-12-13':['10:00','14:30']}).status_code,200)
+            self.assertEqual(save({}).status_code,422)
+            data=c.get('/api').json()
+            self.assertFalse(data['rows'])
+            cal=data['calendars']['2026-12']
+            self.assertEqual(cal['exceptions']['2026-12-13'],[600,870])
+            self.assertTrue(app.finished({'cut':'2026-12-25','cutTime':'12:00'},cal['exceptions']))
+            self.assertFalse(app.finished({'cut':'2026-12-13','cutTime':'13:00'},cal['exceptions']))
+            self.assertEqual(save({},cal['id']).status_code,200)
+            self.assertEqual(c.get('/api').json()['calendars']['2026-12']['exceptions'],{})
+
+ def test_sellers_both_months(self):
+    from unittest.mock import patch
+    with tempfile.TemporaryDirectory() as td,patch.dict(os.environ,{'DB_FILE':td+'/both.db'}):
+        with TestClient(app.app) as c:
+            c.headers.update({'X-Total':'1'})
+            c.post('/login',data=dict(user='Vendedor',password='clave-de-prueba'))
+            x=c.post('/upload',files=files(7),data=dict(month='2025-02',goal='1000',previousGoal='950',version='0')).json()
+            data=c.get('/api').json()['rows']
+            self.assertEqual(data[0]['parent'],data[1]['id'])
+            self.assertEqual([len(r['sellers']) for r in data],[6,6])
+            self.assertIsNone(data[0]['comparison'])
+            self.assertEqual(c.post('/comparison',data=dict(report=x['id'],goal='950'),files={'sales':('sales.xlsx',book('01',7,False))}).status_code,200)
+            data=c.get('/api').json()['rows']
+            self.assertEqual(len(data[0]['comparisonSellers']),6)
+            self.assertNotEqual(data[0]['comparisonId'],data[1]['id'])

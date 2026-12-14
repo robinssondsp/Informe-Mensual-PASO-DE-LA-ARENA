@@ -50,7 +50,13 @@ function thumbnail(code){
  const id=photoId(code)
  return '<button type="button" class="frame" data-sku="'+safe(code).replaceAll('"','&quot;')+'" aria-label="Foto de '+safe(code).replaceAll('"','&quot;')+'">'+(id?'<img alt="" src="/photos/'+Number(id)+'">':'<span>+ Foto</span>')+'</button>'
 }
-let cuts={}
+let cuts={},calendars={}
+function shiftFor(day){
+ const special=calendars[day.slice(0,7)]?.exceptions?.[day]
+ if(special)return special
+ const weekday=new Date(day+'T12:00:00Z').getUTCDay()
+ return weekday===0?[]:[540,weekday===6?780:1080]
+}
 const hues=['#057387','#af630e','#325392','#775699','#426675','#867263']
 // El corte queda fijo en la hora local de la planilla o de su carga en Montevideo.
 function workTime(cut,clock){
@@ -59,11 +65,11 @@ function workTime(cut,clock){
  const [h,min]=(clock||'23:59').split(':').map(Number)
  let total=0,used=0,days=0,shift=0,worked=0
  for(let i=1;i<=length;i++){
-  const weekday=new Date(Date.UTC(year,month-1,i)).getUTCDay()
-  const minutes=weekday===0?0:weekday===6?240:540
+  const [start=0,end=0]=shiftFor(cut.slice(0,8)+String(i).padStart(2,'0'))
+  const minutes=end-start
   total+=minutes
   if(i>day)continue
-  const part=i===day?Math.min(minutes,Math.max(0,h*60+min-540)):minutes
+  const part=i===day?Math.min(minutes,Math.max(0,h*60+min-start)):minutes
   used+=part
   if(part>0)days++
   if(i===day){shift=minutes;worked=part}
@@ -76,7 +82,7 @@ function cutClock(r){
 }
 function timeLabel(r){
  const t=cutClock(r),w=workTime(r.cut,t)
- if(!w.shift)return 'Domingo'
+ if(!w.shift)return 'Cerrado'
  if(w.worked===w.shift)return 'Cierre'
  return t+' h'
 }
@@ -102,6 +108,10 @@ function metrics(x,p){
  const length=new Date(year,m,0).getDate()
  const work=workTime(x.cut,cutClock(x)),days=x.days??work.days
  const target=x.goal*work.elapsed
+ const goalLine=Array.from({length:day},(_,i)=>{
+  const d=x.month+'-'+String(i+1).padStart(2,'0')
+  return [i+1,Math.round(x.goal*workTime(d,i+1===day?cutClock(x):null).elapsed)]
+ })
  const achieved=target>0?x.sales/target:null
  const todaySales=x.daily?.[day-1]??(day===1?x.sales:x.priorClose!=null?x.sales-x.priorClose:null)
  const shiftTarget=x.goal*work.shift/work.total
@@ -127,7 +137,7 @@ function metrics(x,p){
  const channels=Object.keys(names).map((key,i)=>({key,name:names[key],color:hues[i],value:x.channels?.[key]})).filter(a=>a.value!=null)
  const valid=x.sales>0&&channels.every(a=>a.value>=0)&&channels.reduce((total,a)=>total+a.value,0)===x.sales
  return {days,day,length,avg:days?money(x.sales/days):'—',elapsed:work.elapsed,work,target,achieved,shiftTarget,todaySales,dailyRate,ratio:x.sales/x.goal,
-  prior,diff,variation:prior>0?change(diff/prior):'—',channels,valid,series:[prev,cur],
+  prior,diff,variation:prior>0?change(diff/prior):'—',channels,valid,series:[prev,cur,goalLine],gap:x.sales-Math.round(target),
   conflict}
 }
 function skuChange(x,v){
@@ -149,7 +159,7 @@ function bounds(series){
 function lineChart(a){
  const {max,min,last}=bounds(a.series)
  const X=d=>88+(d-1)*384/(last-1),Y=n=>20+174*(max-n)/(max-min)
- const hues=['#926020','#00788a']
+ const hues=['#576f86','#00788a','#aa5800']
  let svg='<svg viewBox="0 0 490 228" role="img" aria-label="Ventas acumuladas en pesos por día de corte">'
  for(let i=0;i<4;i++){
   const v=min+(max-min)*i/3
@@ -158,13 +168,13 @@ function lineChart(a){
  for(const d of Array.from(new Set([1,Math.ceil(last/2),last])))svg+=`<text x="${X(d)}" y="218" text-anchor="middle">${d}</text>`
  a.series.forEach((data,i)=>{
   if(!data.length)return
-  svg+=`<polyline points="${data.map(([d,v])=>X(d)+','+Y(v)).join(' ')}" stroke="${hues[i]}" stroke-width="${i?3:2.5}" stroke-dasharray="${i?'none':'6 4'}" fill="none"/>`
-  for(const [d,v] of data)svg+=`<circle cx="${X(d)}" cy="${Y(v)}" r="${i?4:5.5}" stroke="white" fill="${hues[i]}"><title>${i?'Actual':'Anterior'} · Día ${d} · ${money(v)}</title></circle>`
+  svg+=`<polyline points="${data.map(([d,v])=>X(d)+','+Y(v)).join(' ')}" stroke="${hues[i]}" stroke-width="${i?3:2.5}" stroke-dasharray="${['6 4','none','3 4'][i]}" fill="none"/>`
+  for(const [d,v] of data)svg+=`<circle cx="${X(d)}" cy="${Y(v)}" r="${[5.5,4,2.4][i]}" stroke="white" fill="${hues[i]}"><title>${['Anterior','Actual','Meta proporcional'][i]} · Día ${d} · ${money(v)}</title></circle>`
  })
  return svg+'</svg>'
 }
 function analytics(x,a){
- const legend=a.series.map((s,i)=>`<span class="key${i}">${i?'Actual':'Anterior'} · ${s.length} ${s.length===1?'corte':'cortes'}</span>`).join('')
+ const legend=a.series.slice(0,2).map((s,i)=>`<span class="key${i}">${i?'Actual':'Anterior'} · ${s.length} ${s.length===1?'corte':'cortes'}</span>`).join('')
  let slices='',offset=0
  const list=a.channels.map(ch=>{
   const share=a.valid?ch.value/x.sales:0
@@ -173,9 +183,9 @@ function analytics(x,a){
   return `<div class="channel"><svg width="12" height="12" aria-hidden="true"><circle r="6" cx="6" cy="6" fill="${ch.color}"/></svg><span>${ch.name}</span><b>${money(ch.value)}</b><strong>${a.valid?pct(share):'—'}</strong></div>`
  }).join('')
  const donut=a.valid?`<svg class="donut" viewBox="0 0 120 120" aria-hidden="true"><g fill="none" stroke-width="18" transform="rotate(-90 60 60)">${slices}</g><text x="60" y="65" text-anchor="middle">100 %</text></svg>`:''
- return `<div class="duo analytics"><article class="card"><h2>${icon('chart')} Facturación acumulada</h2><div class="legend">${legend}</div>
+ return `<div class="duo analytics"><article class="card"><h2>${icon('chart')} Facturación acumulada</h2><div class="legend">${legend}<span class="key2">Meta proporcional</span></div>
  ${x?lineChart(a):'<p>Sin cortes guardados</p>'}
- <small>Cada punto suma las ventas desde el día 1 hasta esa fecha. Las líneas unen los cortes registrados.</small>
+ <small>Ventas acumuladas desde el día 1. La meta vigente se distribuye por horas de apertura hasta el corte.</small>
  ${a.conflict?'<small>El detalle anterior difiere del corte comparable. Se muestran solo los cortes de Zeta para ese mes.</small>':''}
  </article><article class="card"><h2>${icon('pie')} Participación por canal</h2>${donut}${list||'<p>Este corte no contiene desglose por canal.</p>'}
  ${list&&!a.valid?'<small>Sin porcentajes por importes negativos o total no positivo.</small>':''}
@@ -194,34 +204,97 @@ function sellerList(data){
 function sellerTable(data,total){
  const fmt=n=>n==null?'—':Number(n).toLocaleString('es-UY')
  const sum=k=>data.every(r=>r[k]!=null)?fmt(data.reduce((s,r)=>s+Math.round(Number(r[k])*100),0)/100):'—'
- const rows=sellerList(data).map(r=>`<tr><td>${safe(sellerName(r))}${r.code&&r.name?'<small>Cód. '+safe(r.code)+'</small>':''}</td><td>${fmt(r.items)}</td><td>${fmt(r.receipts)}</td><td>${money(r.sales)}</td><td>${total>0?pct(r.sales/total):'—'}</td></tr>`).join('')
- return `<div class="seller-scroll" tabindex="0"><table class="seller-table"><thead><tr><th>Vendedor o canal</th><th>Artículos</th><th>Comprobantes</th><th>Venta con IVA</th><th>Participación</th></tr></thead><tbody>${rows}</tbody><tfoot><tr><th>Total</th><td>${sum('items')}</td><td>${sum('receipts')}</td><td>${money(total)}</td><td>${total>0?'100 %':'—'}</td></tr></tfoot></table></div>`
+ const rows=sellerList(data).map(r=>`<tr><td>${safe(sellerName(r))}${r.code&&r.name?'<small>Cód. '+safe(r.code)+'</small>':''}</td><td>${fmt(r.items)}</td><td>${fmt(r.receipts)}</td><td>${ticket(r)}</td><td>${money(r.sales)}</td><td>${total>0?pct(r.sales/total):'—'}</td></tr>`).join('')
+ return `<div class="seller-scroll" tabindex="0"><table class="seller-table"><thead><tr><th>Vendedor o canal</th><th>Artículos</th><th>Comprobantes</th><th>Ticket</th><th>Venta con IVA</th><th>Participación</th></tr></thead><tbody>${rows}</tbody><tfoot><tr><th>Total</th><td>${sum('items')}</td><td>${sum('receipts')}</td><td>—</td><td>${money(total)}</td><td>${total>0?'100 %':'—'}</td></tr></tfoot></table></div>`
 }
-function sellerSection(x){
- if(!x)return ''
- const pages=Math.ceil((x.sellers?.length||0)/25)
- const detail=pages?'<div class="seller-tools">'+(pages>1?'<select id="seller-page" aria-label="Página del detalle">'+Array.from({length:pages},(_,i)=>'<option value="'+i+'">Página '+(i+1)+' de '+pages+'</option>').join('')+'</select>':'')+'<button type="button" id="seller-png">Descargar detalle PNG</button></div>':''
- const body=x.sellers?.length?sellerTable(x.sellers,x.sales):`<form id="attach-sellers"><small>El corte conserva los totales, sin filas individuales. Adjuntá Ventas por Vendedor del 01 al ${date(x.cut)} con IVA incluido en pesos. Se comprobarán las fechas y el total.</small><label>Planilla de Zeta<input type="file" name="sales" accept=".xls,.xlsx" required></label><input type="hidden" name="report" value="${Number(x.id)}"><p role="alert"></p><button>Agregar desglose al corte</button></form>`
- const prev=x.comparisonSellers?.length?`<details><summary>Mismo día del mes anterior · ${date(x.comparison.cut)}</summary>${sellerTable(x.comparisonSellers,x.comparison.sales)}</details>`:''
- return `<section class="${x.sellers?.length?'slide':'optional-detail'} seller-area"><article class="card"><h2>${icon('sales')} Ventas por vendedor y canal</h2><small>Del 01 al ${date(x.cut)} · UYU con IVA</small>${detail}${body}${prev}</article></section>`
+function ticket(row){
+ const count=Number(row.receipts)
+ return Number.isInteger(count)&&count>0?money(row.sales/count):'—'
 }
-function bindSellers(x){
- const btn=$('#seller-png')
- if(btn)btn.onclick=()=>exportReport(x,null,Number($('#size').value),Number($('#seller-page')?.value||0))
- const f=$('#attach-sellers')
- if(!f)return
- f.onsubmit=async e=>{
-  e.preventDefault()
-  const error=f.querySelector('[role=alert]'),b=f.querySelector('button')
-  b.disabled=true;error.textContent=''
-  try{
-   const r=await post('/sellers',new FormData(f))
-   if(r.status===401)return location.reload()
-   const data=await r.json()
-   if(!r.ok)throw Error(data.detail||'Revisá el archivo.')
-   await load(data.id)
-  }catch(err){error.textContent=err.message}finally{b.disabled=false}
+function groupedSales(r){
+ const map=new Map()
+ for(const line of r?.sellers||[]){
+  const key=line.code?'code:'+line.code:'name:'+sellerName(line).trim().toUpperCase()
+  if(!map.has(key))map.set(key,{...line})
+  else{
+   const prev=map.get(key)
+   prev.sales+=line.sales
+   for(const field of ['items','receipts'])prev[field]=prev[field]==null||line[field]==null?null:Number(prev[field])+Number(line[field])
+  }
  }
+ return map
+}
+function sellerPeriods(x,p){
+ const ref=x.comparison
+ const equivalent=ref&&((timeLabel(x)==='Cierre'||!workTime(x.cut,cutClock(x)).shift)&&(timeLabel(ref)==='Cierre'||!workTime(ref.cut,cutClock(ref)).shift)||cutClock(x)&&cutClock(x)===cutClock(ref))
+ const same=ref?{...ref,id:x.comparisonId,sellers:x.comparisonSellers,month:ref.cut.slice(0,7)}:null
+ const periods=[x,p,same].filter((r,i)=>r&&r.id!=null&&(i!==2||!p||p.id!==r.id))
+ return {periods,same,equivalent}
+}
+function sellerComparison(x,p){
+ const {same,equivalent}=sellerPeriods(x,p)
+ const separate=same&&same.id!==p?.id
+ const [current,previous,cut]=[x,p,same].map(groupedSales)
+ const keys=[...new Set([...current.keys(),...previous.keys(),...cut.keys()])]
+ const amount=r=>r?money(r.sales):'—'
+ const title=r=>r?date(r.cut)+' · '+timeLabel(r):'Sin corte'
+ const delta=(c,b)=>equivalent&&c&&b&&b.sales>0?change((c.sales-b.sales)/b.sales):'—'
+ const cells=(c,b,r)=>`<td>${amount(b)}</td>${separate?'<td>'+amount(r)+'</td>':''}<td class="actual">${amount(c)}</td><td class="${equivalent&&c&&r&&r.sales>0?(c.sales>r.sales?'gain':c.sales<r.sales?'loss':''):''}">${delta(c,r)}</td><td>${c?ticket(c):'—'}</td>`
+ keys.sort((a,b)=>(current.get(b)?.sales??-Infinity)-(current.get(a)?.sales??-Infinity))
+ const lines=keys.map(k=>{
+  const c=current.get(k),b=previous.get(k),r=cut.get(k),v=c||b||r
+  return `<tr><th scope="row">${safe(sellerName(v))}${v.code?'<small>Cód. '+safe(v.code)+'</small>':''}</th>${cells(c,b,r)}</tr>`
+ }).join('')
+ const note=!same?'La variación requiere el corte del mismo día del mes anterior.':!equivalent?'Los horarios de corte son diferentes. Se omite la variación.':'Variación frente al mismo día anterior. Un guion indica que falta un dato o una base positiva.'
+ if(!keys.length)return '<p>Falta el detalle de Zeta. Podés adjuntar las planillas de cada período aquí abajo.</p>'
+ return `<div class="seller-scroll" tabindex="0"><table class="seller-table compare-sellers"><thead><tr><th>Vendedor o canal</th><th>Mes anterior<small>${title(p)}</small></th>${separate?'<th>Al mismo día<small>'+title(same)+'</small></th>':''}<th>Mes del informe<small>${title(x)}</small></th><th>Variación</th><th>Ticket actual</th></tr></thead><tbody>${lines}</tbody><tfoot><tr><th>Total del corte</th>${cells(x,p,same)}</tr></tfoot></table></div><small>${note}</small>`
+}
+function sellerSection(x,p){
+ if(!x)return '<section id="sellers" class="optional-detail card"><h2>Ventas por vendedor y canal</h2><small>Al subir las planillas de ventas aparecerá el desglose de cada mes.</small></section>'
+ const {periods}=sellerPeriods(x,p)
+ const any=periods.some(r=>r.sellers?.length)
+ const detail=periods.map((r,i)=>{
+  const pages=Math.ceil((r.sellers?.length||0)/25)
+  const name=i===0?'Mes del informe':r===p?'Cierre anterior':'Corte comparable'
+  const title=`<h3>${name} · ${date(r.cut)} · ${money(r.sales)}</h3>`
+  if(!pages)return `<form class="attach-sellers" id="attach-${i}">${title}<small>Faltan las filas individuales. Adjuntá solo Ventas por Vendedor desde el 01 hasta el ${date(r.cut)} en pesos con IVA.</small><label>Planilla de Zeta<input type="file" name="sales" accept=".xls,.xlsx" required></label><input type="hidden" name="report" value="${Number(r.id)}"><p role="alert"></p><button>Agregar desglose</button></form>`
+  return `<details class="month-detail"><summary>${name} · ${date(r.cut)} · ${r.sellers.length} filas</summary><div class="seller-tools">${pages>1?'<select id="part-'+i+'" aria-label="Página">'+Array.from({length:pages},(_,n)=>'<option value="'+n+'">Página '+(n+1)+' de '+pages+'</option>').join('')+'</select>':''}<button type="button" id="detail-${i}">Descargar detalle PNG</button></div>${sellerTable(r.sellers,r.sales)}</details>`
+ }).join('')
+ return `<section id="sellers" class="${any?'slide':'optional-detail'} seller-area"><article class="card"><h2>${icon('sales')} Ventas por vendedor y canal</h2><small>Acumulados desde el día 1 · UYU con IVA · Ticket por comprobante</small>${sellerComparison(x,p)}${detail}</article></section>`
+}
+function bindSellers(x,p){
+ if(!x)return
+ sellerPeriods(x,p).periods.forEach((r,i)=>{
+  const btn=$('#detail-'+i)
+  if(btn)btn.onclick=()=>exportReport(r,null,Number($('#size').value),Number($('#part-'+i)?.value||0))
+  const f=$('#attach-'+i)
+  if(!f)return
+  f.onsubmit=async e=>{
+   e.preventDefault()
+   const error=f.querySelector('[role=alert]'),b=f.querySelector('button')
+   b.disabled=true;error.textContent=''
+   try{
+    const result=await post('/sellers',new FormData(f))
+    if(result.status===401)return location.reload()
+    const data=await result.json()
+    if(!result.ok)throw Error(data.detail||'Revisá el archivo.')
+    await load(x.id)
+    $('#sellers').scrollIntoView()
+   }catch(err){error.textContent=err.message}finally{b.disabled=false}
+  }
+ })
+}
+function qualityPanel(x,p,a){
+ if(!x)return ''
+ const checks=[]
+ for(const r of [x,p].filter(Boolean)){
+  const sum=r.sellers?.reduce((n,t)=>n+t.sales,0)
+  checks.push([sum===r.sales,date(r.cut)+' · '+(sum==null?'Falta adjuntar Ventas por Vendedor':sum===r.sales?'Desglose conciliado con Zeta':'Diferencia en el desglose')])
+ }
+ const eq=sellerPeriods(x,p).equivalent
+ checks.push([!!eq,eq?'Corte anterior comparable':x.comparison?'Cortes con horarios distintos':'Sin corte equivalente del mes anterior'])
+ checks.push([!a.conflict,a.conflict?'Los importes diarios difieren del corte anterior':x.daily?'Detalle diario validado':'Evolución según los cortes disponibles'])
+ return '<details class="quality"><summary>Control de datos · '+checks.filter(c=>c[0]).length+' de '+checks.length+' verificaciones completas</summary>'+checks.map(([ok,t])=>'<small>'+(ok?'✓ ':'• ')+t+'</small>').join('')+'</details>'
 }
 function comparisonCard(x,a){
  const ref=x?.comparison
@@ -237,31 +310,35 @@ function render(id){
  const x=rows.find(v=>v.id==id), p=rows.find(v=>v.id===x?.parent)
  const m=x?.month||today.slice(0,7), prev=p?.month||previousMonth(m)
  const a=metrics(x,p)
+ const exceptions=Object.keys(calendars[m]?.exceptions||{}).length
  const scale=Math.max(Number(p?.top[0]?.qty||0),Number(x?.top[0]?.qty||0))||1
  const adj=x?x.goal/x.initial-1:null,ratio=x?x.sales/x.goal:null,delta=x?x.goal-x.sales:null
  const kpi=(key,a,b,c)=>'<article class="card stat '+key+'"><div class="tag">'+icon(key)+a+'</div><div class="number">'+(b??'—')+'</div><small>'+c+'</small></article>'
- $('#report').innerHTML='<h2>'+month(m)+(x?' · Corte al '+date(x.cut)+' · '+timeLabel(x):' · Sin datos cargados')+'</h2><section class="slide"><article class="card runway">'+ring(ratio)+
+ $('#report').innerHTML=qualityPanel(x,p,a)+'<h2>'+month(m)+(x?' · Corte al '+date(x.cut)+' · '+timeLabel(x):' · Sin datos cargados')+'</h2><section class="slide"><article class="card runway">'+ring(ratio)+
  '<div class="advance-body"><div class="line"><div><strong>Avance mensual</strong><small>Facturación sobre la meta vigente</small></div><b>'+(x?pct(ratio):'—')+'</b></div>'+
  (x?'<progress aria-label="Avance mensual" max="1" value="'+Math.max(0,ratio)+'"></progress>':'<div class="empty-track"></div>')+
  '<div class="line"><small>0 %</small><small>100 %</small></div></div></article>'+
  '<div class="grid">'+
  kpi('sales','FACTURACIÓN CON IVA',x?money(x.sales):null,'Acumulado desde el día 1')+kpi('goal','META MENSUAL',x?money(x.goal):null,'Objetivo vigente')+
  kpi(x&&delta<=0?'check':'gap',x&&delta<0?'SOBRE LA META':'POR ALCANZAR',x?money(Math.abs(delta)):null,x&&delta<=0?'Meta alcanzada':'Saldo hasta la meta')+'</div>'+
+ '<div class="balance">'+
+ kpi('goal','META PROPORCIONAL AL CORTE',x?money(a.target):null,'Según las horas de apertura transcurridas')+
+ kpi(trend(a.gap),'DIFERENCIA FRENTE A LA META AL CORTE',x?(a.gap>0?'+':'')+money(a.gap):null,'Facturación menos meta proporcional')+'</div>'+
  '<div class="duo pace">'+
  kpi('now','MES TRANSCURRIDO',x?pct(a.elapsed):null,x?hours(a.work.used)+' de '+hours(a.work.total)+' de apertura al corte<progress aria-label="Horas de apertura transcurridas" max="1" value="'+a.elapsed+'"></progress><span id="live-work" data-cut="'+x.cut+'" data-used="'+a.work.used+'"></span>':'Horas de apertura al corte')+
  kpi('goal','CUMPLIMIENTO AL CORTE',a.achieved!=null?pct(a.achieved):null,x?(a.target>0?'Facturado '+money(x.sales)+' sobre '+money(a.target)+' de meta proporcional':'Aún no transcurrieron horas de apertura'):'Ventas sobre la meta proporcional a las horas transcurridas')+
- kpi('sales','VENTAS DEL DÍA',a.dailyRate!=null?pct(a.dailyRate):null,x?(a.work.shift?(a.todaySales!=null?money(a.todaySales)+' de '+money(a.shiftTarget)+' para la jornada'+(a.work.worked>0&&a.work.worked<a.work.shift?' · '+pct(a.todaySales/(x.goal*a.work.worked/a.work.total))+' de la meta hasta esta hora':''):'Meta del día '+money(a.shiftTarget)+' · Falta el detalle diario'):'Domingo · Sin meta de apertura'):'Ventas del día sobre la meta de la jornada')+
- kpi('chart','PROMEDIO POR DÍA OPERATIVO',a.avg,x?a.days+' días · '+(x.days?'Cantidad informada':'Lunes a sábado, sin descontar feriados'):'Sin corte')+'</div>'+
- '<small class="schedule-note">Horario de Uruguay · Lun a vie 09:00–18:00 · Sáb 09:00–13:00 · Dom cerrado. La meta se distribuye por hora de apertura, sin descontar feriados.</small></section>'+
+ kpi('sales','VENTAS DEL DÍA',a.dailyRate!=null?pct(a.dailyRate):null,x?(a.work.shift?(a.todaySales!=null?money(a.todaySales)+' de '+money(a.shiftTarget)+' para la jornada'+(a.work.worked>0&&a.work.worked<a.work.shift?' · '+pct(a.todaySales/(x.goal*a.work.worked/a.work.total))+' de la meta hasta esta hora':''):'Meta del día '+money(a.shiftTarget)+' · Falta el detalle diario'):'Día sin apertura programada'):'Ventas del día sobre la meta de la jornada')+
+ kpi('chart','PROMEDIO POR DÍA OPERATIVO',a.avg,x?a.days+' días · '+(x.days?'Cantidad informada':'Calendario de la tienda'):'Sin corte')+'</div>'+
+ '<small class="schedule-note">Horario de Uruguay · Lun a vie 09:00–18:00 · Sáb 09:00–13:00 · Dom cerrado. Excepciones registradas en el mes · '+exceptions+'.</small></section>'+
  '<section class="slide">'+comparisonCard(x,a)+'<div class="duo sales-diff">'+
  kpi(trend(a.diff),'DIFERENCIA DE FACTURACIÓN',a.diff!=null?(a.diff>0?'+':'')+money(a.diff):null,a.prior!=null?'Al '+date(x.compareCut)+' · '+money(a.prior):'Sin importe comparable')+
  kpi(trend(a.diff),'VARIACIÓN DE FACTURACIÓN',a.variation,a.prior!=null&&a.prior<=0?'Base anterior no positiva':'Respecto al mismo día del mes anterior')+'</div><div class="duo">'+kpi(trend(p?x.goal-p.goal:null),'META FRENTE A '+month(prev).toUpperCase(),p?change(x.goal/p.goal-1):null,p?icon('past')+' '+money(p.goal)+' → '+icon('goal')+' '+money(x.goal):'Sin comparación disponible')+
  kpi('adjust','REAJUSTE DEL MES',x?(adj?change(adj):'Sin variación'):null,x?icon('goal')+' Inicial '+money(x.initial)+' · '+icon(trend(adj))+' Diferencia '+money(x.goal-x.initial):'Meta inicial y diferencia')+'</div></section>'+
- '<section class="slide">'+analytics(x,a)+'</section>'+sellerSection(x)+'<section class="slide ranking">'+
+ '<section class="slide">'+analytics(x,a)+'</section>'+sellerSection(x,p)+'<section class="slide ranking">'+
  '<h2 class="heading">'+icon('chart')+'Los 4 artículos más vendidos</h2><div class="duo">'+ranking(p,'MES ANTERIOR',prev,scale,false)+ranking(x,'MES DEL INFORME',m,scale,true)+'</div></section>'+
  '<footer class="sales-note">Para mejorar la facturación, aplicá las buenas prácticas de vendedor de tienda indicadas en los talleres de capacitación y estrategias comerciales.</footer>'
  refreshWorkClock()
- bindSellers(x)
+ bindSellers(x,p)
  if($('#add-ref'))$('#add-ref').onclick=()=>{
   const f=$('#reference');f.reset()
   f.elements.report.value=x.id
@@ -292,7 +369,7 @@ function configure(){
 async function load(id){
  const r=await fetch('/api');if(r.status===401)return location.reload()
  if(!r.ok)throw Error('No se pudo consultar el historial.')
- const data=await r.json();rows=data.rows;cuts=data.cuts||{};today=data.today;catalog=data.catalog||{}
+ const data=await r.json();rows=data.rows;cuts=data.cuts||{};calendars=data.calendars||{};today=data.today;catalog=data.catalog||{}
  if(data.pending){$('#report').innerHTML='<article class="card empty"><div class="tag">CONFIGURACIÓN INICIAL</div><h2>Falta conectar la base de datos</h2><p>La carga de informes se habilitará cuando esté disponible el almacenamiento permanente.</p></article>';return}
  const select=$('#history');select.replaceChildren()
  for(const x of rows)select.add(new Option(date(x.cut)+' · '+timeLabel(x)+' · #'+x.id,x.id))
@@ -302,6 +379,7 @@ async function load(id){
  }
  select.hidden=$('#print').hidden=$('#size').hidden=$('#download').hidden=!rows.length
  select.onchange=()=>render(select.value)
+ if($('#calendar-open'))$('#calendar-open').disabled=false
  $('#present').disabled=false;$('#catalog-open').disabled=false;$('#open').disabled=false;render(select.value)
 }
 if(!login){

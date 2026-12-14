@@ -44,7 +44,9 @@ async function exportReport(x,p,scale,page=null){
  }
  function label(text,l,y,size=24,color=ink,weight=600,width=960,align='left'){
   c.fillStyle=color;c.textAlign=align;c.font=weight+' '+size+'px Arial, sans-serif'
-  c.fillText(text,l,y,width)
+  const w=c.measureText(String(text)).width
+  if(w>width){c.save();c.translate(l,y);c.scale(width/w,1);c.fillText(String(text),0,0);c.restore()}
+  else c.fillText(String(text),l,y)
  }
  function bar(l,y,w,v,color=blue){
   box(l,y,w,14,pale,7)
@@ -85,16 +87,17 @@ async function exportReport(x,p,scale,page=null){
   label('Ventas por vendedor y canal',72,300,37)
   label('UYU con IVA   /   '+date(x.cut),1007,298,23,gray,600,340,'right')
   box(66,335,948,62,ink,10)
-  const cols=[86,595,733,907,999]
-  ;['Nombre en Zeta','Artículos','Comprob.','Ventas','%'].forEach((title,j)=>label(title,cols[j],374,20,white,600,350,j?'right':'left'))
+  const cols=[86,478,583,720,897,999]
+  ;['Nombre en Zeta','Artículos','Comprob.','Ticket','Ventas','%'].forEach((title,j)=>label(title,cols[j],374,20,white,600,350,j?'right':'left'))
   const fmt=n=>n==null?'—':Number(n).toLocaleString('es-UY')
   lines.slice(start,start+25).forEach((row,i)=>{
    const y=438+53*i
    if(i%2===0)box(66,y-32,948,49,'#dfeef4',6)
-   label((row.code?row.code+' · ':'')+(row.name||'Sin nombre'),86,y,20,ink,600,385)
-   label(fmt(row.items),595,y,21,gray,500,104,'right')
-   label(fmt(row.receipts),733,y,21,gray,500,115,'right')
-   label(money(row.sales),907,y,21,teal,700,162,'right')
+   label((row.code?row.code+' · ':'')+(row.name||'Sin nombre'),86,y,20,ink,600,291)
+   label(fmt(row.items),478,y,20,gray,500,87,'right')
+   label(fmt(row.receipts),583,y,20,gray,500,95,'right')
+   label(ticket(row),720,y,19,gray,500,126,'right')
+   label(money(row.sales),897,y,20,teal,700,165,'right')
    label(x.sales>0?pct(row.sales/x.sales):'—',999,y,18,ink,500,85,'right')
   })
   label('Facturación total del corte',77,1800,30)
@@ -148,8 +151,8 @@ async function exportReport(x,p,scale,page=null){
  const timing=[
   ['now','MES TRANSCURRIDO',pct(a.elapsed),hours(a.work.used)+' de '+hours(a.work.total)],
   ['goal','CUMPLIMIENTO AL CORTE',a.achieved==null?'—':pct(a.achieved),'Meta '+money(a.target)],
-  ['sales','VENTAS DEL DÍA',a.dailyRate==null?'—':pct(a.dailyRate),!a.work.shift?'Domingo · cerrado':a.todaySales==null?'Sin detalle diario':'Meta '+money(a.shiftTarget)],
-  ['chart','PROMEDIO DIARIO',a.avg,a.days+(x.days?' días informados':' días de lun a sáb')]
+  ['sales','VENTAS DEL DÍA',a.dailyRate==null?'—':pct(a.dailyRate),!a.work.shift?'Sin apertura':a.todaySales==null?'Sin detalle diario':'Meta '+money(a.shiftTarget)],
+  ['chart','PROMEDIO DIARIO',a.avg,a.days+(x.days?' días informados':' días operativos')]
  ]
  timing.forEach(([key,title,value,note],i)=>{
   const left=60+i*247
@@ -215,8 +218,9 @@ async function exportReport(x,p,scale,page=null){
  if(expand)c.translate(0,-277)
  steelCard(44,1049,484,expand?529:252)
  label('Acumulado por día de corte',64,1084,24)
- label(a.conflict?'● Anterior (cortes)':'● Anterior',65,1114,19,'#926020')
- label('● Actual',288,1114,19,teal)
+ label('● Anterior',65,1114,18,'#576f86')
+ label('● Actual',194,1114,18,teal)
+ label('⋯ Meta proporcional',308,1114,18,'#995000',600,204)
  const {max,min,last}=bounds(a.series)
  const X=d=>160+(d-1)*340/(last-1),Y=v=>1135+(expand?388:121)*(max-v)/(max-min)
  for(const v of [max,(max+min)/2,min]){
@@ -225,11 +229,11 @@ async function exportReport(x,p,scale,page=null){
  }
  for(const d of new Set([1,Math.ceil(last/2),last]))label(d,X(d),expand?1552:1285,18,gray,600,36,'center')
  a.series.forEach((data,i)=>{
-  c.save();c.strokeStyle=c.fillStyle=i?teal:'#926020';c.lineWidth=3
-  c.setLineDash(i?[]:[6,4]);c.beginPath()
+  c.save();c.strokeStyle=c.fillStyle=['#576f86',teal,'#aa5800'][i];c.lineWidth=3
+  c.setLineDash([[6,4],[],[3,4]][i]);c.beginPath()
   data.forEach(([d,v],j)=>j?c.lineTo(X(d),Y(v)):c.moveTo(X(d),Y(v)))
   c.stroke()
-  for(const [d,v] of data){c.beginPath();c.arc(X(d),Y(v),i?4:6,0,Math.PI*2);c.fill()}
+  for(const [d,v] of data){c.beginPath();c.arc(X(d),Y(v),[6,4,2][i],0,Math.PI*2);c.fill()}
   c.restore()
  })
  steelCard(552,1049,484,expand?529:252)
@@ -297,8 +301,9 @@ async function exportReport(x,p,scale,page=null){
    if(v)box(l+offset,y+55,(458-offset)*Number(v.qty)/scaleQty,6,blue,3)
   }
  })
- label('Zeta Software   /   Informe #'+x.id,48,1890,20,gray)
- if(ref)label('pp = puntos porcentuales',1030,1890,20,gray,500,480,'right')
+ label('Meta al corte  '+money(a.target),48,1888,21,ink,600,338)
+ label('Diferencia  '+(a.gap>0?'+':'')+money(a.gap),400,1888,21,a.gap<0?'#982036':a.gap>0?'#006744':ink,700,335)
+ label(ref?'pp = puntos porcentuales':'Zeta Software · #'+x.id,1030,1888,19,gray,500,270,'right')
  savePNG()
  function savePNG(){
  canvas.toBlob(blob=>{

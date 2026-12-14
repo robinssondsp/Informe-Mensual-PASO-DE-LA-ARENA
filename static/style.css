@@ -303,3 +303,56 @@ header nav{height:auto;min-height:86px;padding:8px 0;flex-wrap:wrap}
  #report .runway .line:first-child{flex-direction:row;align-items:center}
  .pace{margin-top:8px}
 }
+
+/* Consulta de ventas y configuración del horario */
+.jump{border:1px solid #006580;border-radius:9px;padding:11px 14px;background:#fff;color:#00556b;text-decoration:none;font-weight:700}
+#sellers{scroll-margin-top:20px}
+.quality{margin:12px 0 18px;border-left:4px solid #237d95;background:#ffffffb8;padding:12px 17px;border-radius:5px}
+.quality summary{font-size:14px}
+.quality small{margin:7px 0}
+.balance{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}
+#report .balance .card{padding:16px 22px}
+.balance .stat .number{margin:5px 0;font-size:clamp(23px,2.1vw,29px)}
+#report .balance .up,.gain{color:#006744}
+#report .balance .down,.loss{color:#982036}
+#report .balance .up{border-left:5px solid #118864}
+#report .balance .down{border-left:5px solid #b23949}
+.legend .key0:before{border-color:#576f86}
+.legend .key2:before{border-top:3px dotted #aa5800}
+.seller-table thead small{color:#d1ebf2;font-weight:500;margin-top:4px}
+.seller-table .actual{font-weight:800;color:#00465e;background:#b5e8f533}
+.compare-sellers :is(.gain,.loss){font-weight:750}
+.seller-table.compare-sellers td:nth-child(4):not(.actual,.gain,.loss){color:inherit}
+.month-detail,.attach-sellers{border-top:1px solid #abc8d4;padding-top:13px}
+.attach-sellers h3{font-size:16px;margin:0 0 8px}
+.presenting :is(.quality,.attach-sellers,.month-detail){display:none}
+#calendar-dialog{width:min(650px,96%)}
+#shifts{max-height:43vh;overflow-y:auto}
+.shift{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:10px;align-items:center;border-bottom:1px solid #d5e4ec;padding:5px}
+.shift label{display:flex;align-items:center;gap:4px}
+.shift input{margin:0;padding:7px 4px;accent-color:#006e87}
+.shift input[type=checkbox]{width:17px;height:17px}
+#schedule-total{font-size:16px;color:#005e72;font-weight:750;margin:12px 0 4px}
+#calendar-form>button{margin-top:12px}
+#report .card{box-shadow:inset 0 1px 1px white,0 5px 16px #0e3a4d13}
+#report .card.runway{box-shadow:inset 0 1px 1px #d2fffcaa,0 7px 20px #082c4530}
+@media screen and (prefers-reduced-motion:no-preference){
+ @keyframes reveal-metric{from{opacity:.4;transform:translateY(4px)}to{opacity:1;transform:none}}
+ #report .slide:not([hidden]){animation:reveal-metric .23s ease-out}
+}
+@media(max-width:760px){
+ .balance{grid-template-columns:1fr}
+ .shift{grid-template-columns:48px 74px 1fr 1fr;gap:4px;font-size:12px;padding:4px 0}
+ .shift label,.shift input{font-size:12px}
+ .seller-scroll .compare-sellers tr>:first-child{position:sticky;left:0;background:#e9f4f8;max-width:125px}
+ .seller-scroll .compare-sellers thead th:first-child{background:#12475b}
+}
+@media print{
+ .quality,.attach-sellers,.seller-tools,.month-detail{display:none!important}
+ #report .balance .card{padding:7px 12px}
+ .balance{margin:7px 0;grid-template-columns:1fr 1fr}
+ .balance .stat .number{font-size:18px}
+ .compare-sellers{font-size:10px}
+ .compare-sellers thead small{font-size:9px}
+ .compare-sellers tr>:first-child{min-width:92px!important}
+}

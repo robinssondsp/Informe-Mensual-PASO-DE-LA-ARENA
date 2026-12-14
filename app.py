@@ -141,11 +141,58 @@ def validate_time(record,raw,now):
         raise ValueError('La hora del corte no puede ser futura en Uruguay.')
     record['cutTime']=raw
 
-def closed(x):
+def month_calendar(q,month):
+    result=latest(q,'cal:'+month)
+    return result['exceptions'] if result else {}
+
+def minutes(raw):
+    if not isinstance(raw,str) or not re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d',raw):
+        raise ValueError('Horario inválido.')
+    return int(raw[:2])*60+int(raw[3:])
+
+def schedule(day,exceptions):
+    custom=exceptions.get(day.isoformat())
+    if custom is not None:return custom
+    return [540,1080] if day.weekday()<5 else [540,780] if day.weekday()==5 else []
+
+def finished(row,exceptions):
+    clock=report_time(row)
+    shift=schedule(date.fromisoformat(row['cut']),exceptions)
+    return not clock or not shift or minutes(clock)>=shift[1]
+
+@app.post('/calendar',dependencies=[Depends(auth)])
+def save_calendar(month:str=Form(),changes:str=Form(),version:int=Form()):
+    try:
+        first=date.fromisoformat(month+'-01')
+        if len(month)!=7 or first.year<2000 or len(changes)>5000:raise ValueError('Mes o calendario inválido.')
+        entries=json.loads(changes)
+        if not isinstance(entries,dict):raise ValueError('Revisá el calendario.')
+        exceptions={}
+        for key,times in entries.items():
+            day=date.fromisoformat(key)
+            if day.isoformat()!=key or key[:7]!=month:raise ValueError('Fecha fuera del mes seleccionado.')
+            if not isinstance(times,list) or len(times) not in (0,2):raise ValueError('Faltan horarios.')
+            period=[minutes(t) for t in times]
+            if period and period[1]<=period[0]:raise ValueError('El cierre debe ser posterior a la apertura.')
+            if period!=schedule(day,{}):exceptions[key]=period
+        if not any(schedule(first.replace(day=i),exceptions) for i in range(1,calendar.monthrange(first.year,first.month)[1]+1)):
+            raise ValueError('El mes debe tener horas operativas.')
+        with db() as q:
+            if url:q('SELECT pg_advisory_xact_lock(2596190, 174)')
+            else:q('BEGIN IMMEDIATE')
+            tag='cal:'+month
+            base=latest(q,tag)
+            if version!=(base['id'] if base else 0):raise ValueError('El calendario cambió. Actualizá la página.')
+            if (base or {}).get('exceptions',{})!=exceptions:
+                record=dict(calendarMonth=month,exceptions=exceptions,saved=datetime.now(zone).isoformat(timespec='seconds'))
+                q('INSERT INTO total_informes(mes,datos) VALUES(?,?)',tag,json.dumps(record))
+        return {'ok':True}
+    except ValueError as e:raise HTTPException(422,str(e))
+
+def closed(x,exceptions=None):
     if not x:return False
     d=date.fromisoformat(x['cut'])
-    clock=report_time(x)
-    if clock and d.weekday()!=6 and clock<('13:00' if d.weekday()==5 else '18:00'):return False
+    if not finished(x,exceptions or {}):return False
     return d.day==calendar.monthrange(d.year,d.month)[1]
 @app.get('/api',dependencies=[Depends(auth)])
 def dashboard():
@@ -153,6 +200,10 @@ def dashboard():
     with db() as q:
         rows=[dict(json.loads(s),id=i) for i,s in q("SELECT id,datos FROM total_informes WHERE substr(mes,1,5)<>'foto:' ORDER BY mes DESC,id DESC").fetchall()]
         catalog=photo_index(q)
+    calendars={}
+    for r in rows:
+        if 'calendarMonth' in r:calendars.setdefault(r['calendarMonth'],r)
+    rows=[r for r in rows if 'calendarMonth' not in r]
     # Adjuntos de cortes antiguos sin modificar sus registros históricos.
     extras={r['detailOf']:r for r in rows if 'detailOf' in r}
     rows=[r for r in rows if 'detailOf' not in r]
@@ -164,14 +215,14 @@ def dashboard():
     cuts={}
     for r in sorted(rows,key=lambda row:row['id']):
         cuts[r['cut']]=r['sales']
-    return dict(today=str(today()),rows=with_comparisons(rows),catalog=catalog,cuts=cuts)
+    return dict(today=str(today()),rows=with_comparisons(rows,calendars),catalog=catalog,cuts=cuts,calendars=calendars)
 
 def matching_cut(cut):
     current=date.fromisoformat(cut)
     last=current.replace(day=1)-timedelta(days=1)
     return last.replace(day=current.day).isoformat() if current.day<=last.day else None
 
-def with_comparisons(records):
+def with_comparisons(records,calendars=None):
     by_day={}
     reports=[]
     by_id={r["id"]:r for r in records}
@@ -191,9 +242,10 @@ def with_comparisons(records):
         before=(date.fromisoformat(row['cut'])-timedelta(days=1))
         prior=sources.get(before.isoformat())
         if before.month==date.fromisoformat(row['cut']).month and prior and prior['id']<row['id']:
-            clock=report_time(prior)
-            if not clock or before.weekday()==6 or clock>=('13:00' if before.weekday()==5 else '18:00'):
+            special=(calendars or {}).get(prior['cut'][:7],{}).get('exceptions',{})
+            if finished(prior,special):
                 report['priorClose']=prior['sales']
+        if same:report['comparisonId']=same['id']
         if same and same.get('sellers'):report['comparisonSellers']=same['sellers']
         for key,base in [('sameUnits',same),('priorUnits',parent)]:
             if not base:continue
@@ -245,9 +297,10 @@ def attach_sellers(report_id,data):
         else:q('BEGIN IMMEDIATE')
         record=q('SELECT datos FROM total_informes WHERE id=?',report_id).fetchone()
         r=json.loads(record[0]) if record else {}
+        if r.get('reference'):r['month']=r['cut'][:7]
         if not r.get('month'):raise ValueError('Informe inexistente.')
         tag='vend:'+str(report_id)
-        if 'sellers' in r or q('SELECT id FROM total_informes WHERE mes=?',tag).fetchone():
+        if r.get('sellers') or q('SELECT id FROM total_informes WHERE mes=?',tag).fetchone():
             raise ValueError('Este corte ya tiene desglose. Actualizá la página.')
         if dates!=[date.fromisoformat(r['month']+'-01'),date.fromisoformat(r['cut'])] or cents!=r['sales']:
             raise ValueError('Las fechas o el total con IVA no coinciden con el corte seleccionado.')
@@ -304,7 +357,7 @@ def save(m,form,files,daily=None,prior_daily=None):
         old=latest(q,prev)
         cur=latest(q,m)
         if str(cur['id'] if cur else 0)!=form.get('version'):raise ValueError('El informe cambió. Actualizá la página.')
-        if not closed(old):
+        if not closed(old,month_calendar(q,prev)):
             if not prior:raise ValueError('Falta el cierre del mes anterior.')
             old=store(prior,old,'previousGoal',old['parent'] if old else None)
         elif prior:raise ValueError('Ya existe un cierre anterior. Actualizá la página.')

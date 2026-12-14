@@ -1,6 +1,6 @@
-<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Informe semanal · TOTAL</title><link rel="stylesheet" href="/static/style.css?v=16"><script defer src="/static/app.js?v=16"></script></head>
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Informe semanal · TOTAL</title><link rel="stylesheet" href="/static/style.css?v=17"><script defer src="/static/app.js?v=17"></script></head>
 <body><header><nav><div class="identity"><img id="total-logo" src="/static/total-uruguay.webp" alt="Herramientas TOTAL Uruguay"><div class="branch"><img id="branch-logo" src="/static/24-grados.webp" alt=""><strong><svg class="shop-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10v11h18V10M2 10l2-7h16l2 7q-2 4-5 0-2 4-5 0-2 4-5 0-3 4-5 0M9 21v-6h6v6"/></svg>Paso de la Arena</strong></div></div><div id="stage-controls" hidden><button id="back-slide" aria-label="Anterior">‹</button><span id="slide-index" aria-live="polite"></span><button id="next-slide" aria-label="Siguiente">›</button><button id="leave">Salir</button></div><button id="logout" class="plain">Cerrar sesión</button></nav></header>
-<main><div class="toolbar"><div><div class="tag">INFORME SEMANAL &nbsp; / &nbsp; UYU</div><h1>Rendimiento comercial</h1></div><div class="actions"><select aria-label="Corte guardado" id="history" hidden></select><button class="plain" id="print" hidden>Imprimir</button><select id="size" aria-label="Resolución de imagen" hidden><option value="1">Full HD · 1080 × 1920</option><option value="2">4K · 2160 × 3840</option></select><button class="plain" id="download" hidden>Descargar PNG</button><button type="button" class="plain" id="catalog-open" disabled>Agregar SKU</button><button id="present" type="button" disabled>▷ Presentar informe</button><button id="open" disabled>↑ &nbsp; Subir datos</button></div></div>
+<main><div class="toolbar"><div><div class="tag">INFORME SEMANAL &nbsp; / &nbsp; UYU</div><h1>Rendimiento comercial</h1></div><div class="actions"><select aria-label="Corte guardado" id="history" hidden></select><button class="plain" id="print" hidden>Imprimir</button><select id="size" aria-label="Resolución de imagen" hidden><option value="1">Full HD · 1080 × 1920</option><option value="2">4K · 2160 × 3840</option></select><button class="plain" id="download" hidden>Descargar PNG</button><button type="button" class="plain" id="catalog-open" disabled>Agregar SKU</button><a class="jump" href="#sellers">Ver vendedores</a><button type="button" id="calendar-open" disabled class="plain">Calendario</button><button id="present" type="button" disabled>▷ Presentar informe</button><button id="open" disabled>↑ &nbsp; Subir datos</button></div></div>
 <p id="error" role="alert"></p><section id="report"><p role="status">Cargando informe…</p></section></main>
 <dialog><form id="upload"><div class="line"><h2>Subir datos</h2><button type="button" class="plain" id="close" aria-label="Cerrar">✕</button></div>
 <p>Usá acumulados desde el día 1 hasta el mismo corte. Cada carga conserva el historial.</p>
@@ -8,12 +8,12 @@
 <fieldset id="prev"><legend>Mes anterior</legend><label>Meta anterior en pesos<input name="previousGoal" type="number" step=".01" min=".01" required></label><div class="files"><label>Ventas por vendedor<input type="file" name="previousSales" accept=".xls,.xlsx" required></label><label>Ventas por artículo<input type="file" name="previousItems" accept=".xls,.xlsx" required></label></div></fieldset>
 <p id="ready"></p><fieldset><legend id="current">Mes del informe</legend><label>Meta vigente en pesos<input name="goal" type="number" min=".01" step=".01" required></label><small id="hint"></small>
 <label>Hora de corte de las ventas (opcional, Uruguay)<input type="time" name="cutTime" step="60"></label>
-<small>Si la planilla es parcial, indicá hasta qué hora incluye ventas. En blanco se usa la hora de carga para hoy y el cierre para fechas anteriores. Lunes a viernes de 09:00 a 18:00, sábados de 09:00 a 13:00.</small><div class="files"><label>Ventas por vendedor<input type="file" name="sales" accept=".xls,.xlsx" required></label><label>Ventas por artículo<input type="file" name="items" accept=".xls,.xlsx" required></label></div></fieldset>
+<small>Si la planilla es parcial, indicá hasta qué hora incluye ventas. En blanco se usa la hora de carga para hoy y el cierre para fechas anteriores. Se utiliza el calendario comercial de la tienda.</small><div class="files"><label>Ventas por vendedor<input type="file" name="sales" accept=".xls,.xlsx" required></label><label>Ventas por artículo<input type="file" name="items" accept=".xls,.xlsx" required></label></div></fieldset>
 <details id="options"><summary>Canales, días operativos y detalle diario</summary>
 <label class="cutout"><input type="checkbox" name="counter">Confirmo que las ventas de vendedores individuales corresponden a Mostrador.</label>
 <small>Se aplica a ambas planillas nuevas. Distribución, Mercado Libre, Tienda Oficial y ventas sin vendedor se muestran por separado.</small>
 <label>Días operativos para el promedio diario<input name="days" type="number" min="1" max="31" placeholder="Automático de lunes a sábado"></label>
-<small>Este ajuste solo modifica el promedio diario. Los porcentajes se calculan con el horario semanal habitual.</small>
+<small>Este ajuste solo modifica el promedio diario. Los porcentajes usan el calendario comercial.</small>
 <div class="files"><label>Importes diarios del mes<input name="daily" type="file" accept=".xlsx"></label><label>Importes diarios del mes anterior<input name="priorDaily" type="file" accept=".xlsx"></label></div>
 <small>Opcional · XLSX con columnas Fecha (DD/MM/AAAA) y Total $ (importe diario con IVA). Incluí todos los días desde el 1, ceros para días sin ventas y ninguna fila de totales. El mes anterior debe estar completo. Sin estos archivos se usan los cortes guardados.</small></details>
 <input type="hidden" name="version"><p role="alert"></p><button>Guardar corte</button></form></dialog><dialog id="compare-dialog"><form id="reference">
@@ -30,6 +30,13 @@
 <label class="cutout"><input type="checkbox" name="cutout" checked> Quitar fondo blanco exterior</label></div></div>
 <p role="alert"></p><button disabled>Guardar foto</button></form><p role="status" id="catalog-status"></p>
 <label>Buscar en el catálogo<input type="search" id="catalog-search" placeholder="Buscar SKU"></label><div id="catalog-grid"></div></dialog>
+<dialog id="calendar-dialog"><form id="calendar-form">
+<div class="line"><h2>Calendario comercial</h2><button type="button" class="plain" id="calendar-close">Cerrar</button></div>
+<label>Mes<input type="month" name="period" required></label>
+<p>Horario de Uruguay. Marcá los feriados y cierres o cambiá las horas de una jornada. Los domingos se pueden habilitar.</p>
+<div id="shifts"></div><small id="schedule-total"></small>
+<small>Al guardar se recalculan los indicadores horarios de este mes. Se conservan las ventas y metas registradas.</small>
+<p role="alert"></p><button>Guardar calendario</button></form></dialog>
 <script defer src="/static/photo.js?v=6"></script>
 <script defer src="/static/catalog.js?v=6"></script>
-<script defer src="/static/export.js?v=16"></script><script defer src="/static/present.js?v=12"></script></body></html>
+<script defer src="/static/export.js?v=17"></script><script defer src="/static/present.js?v=17"></script><script defer src="/static/calendar.js?v=17"></script></body></html>
