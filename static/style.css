@@ -129,10 +129,10 @@ nav .brand{font-size:34px}nav span{font-size:18px}nav button.plain{background:#0
  box-shadow:inset 0 1px 1px #fff,inset 0 -2px 2px #486d801c,0 4px 10px #1237480c;
 }
 #report .grid .stat.sales{
- background:#a9e9e6;color:#103347;border-color:#62bfbd
+ background:linear-gradient(180deg,#376b99 0%,#204c79 32%,#102e54 68%,#05152e 100%);color:#fff;border-color:#254d76
 }
-#report .grid .stat.sales :is(.tag,small){color:#094e58}
-#report .grid .stat.sales .symbol{background:#def9f6;color:#005864}
+#report .grid .stat.sales :is(.tag,small){color:#ebf7ff}
+#report .grid .stat.sales .symbol{background:#ffffff20;color:#fff}
 #report .comparison{border-top-color:#2596be}
 #report :is(progress,.empty-track,.placeholder span){background:#c2d5df}
 #report progress::-webkit-progress-bar{background:#c2d5df}
