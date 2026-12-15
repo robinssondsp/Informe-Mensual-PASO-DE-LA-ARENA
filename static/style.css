@@ -438,3 +438,21 @@ header nav{height:auto;min-height:86px;padding:8px 0;flex-wrap:wrap}
 #report .comparison{border-top:3px solid #147c92}
 #report .pace .now #live-work{color:#083f52}
 #annual-dialog .year-units{background:linear-gradient(175deg,#d2f5ef,#86cfc5);color:#103d40}
+
+/* KPI de canales seleccionados: aluminio cepillado y acento TOTAL. */
+#report .card.local-sales{
+ margin:16px 0;padding:clamp(15px,2.8vw,26px);color:#123e50;
+ border:1px solid #8297a0;border-left:5px solid #2596be;
+ background-color:#dce3e7;
+ background-image:url("/static/brushed.svg"),repeating-linear-gradient(0deg,#ffffff25 0 1px,transparent 1px 4px),linear-gradient(112deg,#b6c1c8 0%,#f5f8fa 24%,#c9d3d8 48%,#edf2f4 72%,#b6c2c9 100%);
+ background-size:384px 256px,100% 4px,100% 100%;
+ box-shadow:inset 0 1px 2px white,0 5px 15px #153c4c26;
+}
+#report .local-sales .tag,#report .local-sales small{color:#294d5b}
+.local-sales-total{font-size:clamp(24px,4vw,44px);font-weight:800;color:#07516a;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;margin:8px 0}
+.local-sales-parts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:16px}
+.local-sales-parts>div{padding:12px;border:1px solid #98aeb8;border-radius:8px;background:#ffffff80;min-width:0}
+.local-sales-parts span{display:block;font-size:12px;font-weight:650;overflow-wrap:anywhere}
+.local-sales-parts strong{display:block;font-size:clamp(14px,1.8vw,20px);margin-top:5px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+@media(max-width:760px){.local-sales-parts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media print{#report .card.local-sales{background:#e4e9ec!important;box-shadow:none;break-inside:avoid}}

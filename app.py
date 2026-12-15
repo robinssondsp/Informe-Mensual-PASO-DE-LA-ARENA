@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from zeta import pair,number,parse,daily_totals
+from local_channels import local_channels
 load_dotenv()
 url=os.getenv('DATABASE_URL')
 prod=bool(os.getenv('RENDER') or os.getenv('PRODUCTION'))
@@ -237,6 +238,7 @@ def with_comparisons(records,calendars=None):
         target=matching_cut(row['cut'])
         report=dict(row,compareCut=target,comparison=by_day.get(target))
         report.pop('units',None)
+        report['localChannels']=local_channels(row)
         report['complete']=closed(row)
         parent=by_id.get(row.get('parent'))
         same=sources.get(target)

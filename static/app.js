@@ -131,8 +131,9 @@ function metrics(x,p){
  if(x.comparison)prev=[...prev.filter(([d])=>d!==day),[day,x.comparison.sales]].sort((l,r)=>l[0]-r[0])
  const prior=x.comparison?.sales??prev.find(([d])=>d===day)?.[1]
  const diff=prior==null?null:x.sales-prior
- const names={counter:'Mostrador',dist:'Distribución',ml:'Mercado Libre',official:'Tienda oficial',sellers:'Vendedores',other:'Otros / sin asignar'}
- const channels=Object.keys(names).map((key,i)=>({key,name:names[key],color:hues[i],value:x.channels?.[key]})).filter(a=>a.value!=null)
+ const names=x.localChannels?{counter:'Mostrador',dist:'Distribución',ml:'MeLi Paso de la Arena',official:'Tienda oficial',other:'Otros / excluidos'}:{counter:'Mostrador',dist:'Distribución',ml:'Mercado Libre',official:'Tienda oficial',sellers:'Vendedores',other:'Otros / sin asignar'}
+ const source=x.localChannels?.channels??x.channels
+ const channels=Object.keys(names).map((key,i)=>({key,name:names[key],color:hues[i],value:source?.[key]})).filter(a=>a.value!=null)
  const valid=x.sales>0&&channels.every(a=>a.value>=0)&&channels.reduce((total,a)=>total+a.value,0)===x.sales
  return {days,day,length,avg:days?money(x.sales/days):'—',elapsed:work.elapsed,work,target,achieved,shiftTarget,todaySales,dailyRate,ratio:x.goal?x.sales/x.goal:null,
   prior,diff,variation:prior>0?change(diff/prior):'—',channels,valid,series:[prev,cur,goalLine],gap:x.goal?x.sales-Math.round(target):null,
@@ -304,6 +305,12 @@ function comparisonCard(x,a){
  progress(ref,'MES ANTERIOR'+(x?.compareCut?' · '+date(x.compareCut)+(ref?' · '+timeLabel(ref):''):''),'past')+progress(x,'MES DEL INFORME'+(x?' · '+date(x.cut)+' · '+timeLabel(x):''),'now')+
  '</div><div class="line note"><small>'+note+'</small>'+(x?.compareCut&&!ref?'<button type="button" id="add-ref">Cargar corte anterior</button>':'')+'</div></article>'
 }
+function localSalesCard(x){
+ const data=x?.localChannels
+ const parts=[['counter','Mostrador'],['ml','Mercado Libre Paso de la Arena'],['dist','Distribución'],['official','Importadores · Tienda oficial']]
+ const entries=parts.map(([key,label])=>'<div><span>'+label+'</span><strong>'+(data?money(data.channels[key]):'—')+'</strong></div>').join('')
+ return '<article class="card local-sales"><div class="tag">'+icon('sales')+'FACTURACIÓN POR CANALES SELECCIONADOS</div><div class="local-sales-total">'+(data?money(data.total):'—')+'</div><small>'+(data?'Acumulado con IVA · Cuatro canales · UYU':'Falta un desglose de vendedores conciliado con Zeta')+'</small><div class="local-sales-parts">'+entries+'</div></article>'
+}
 function render(id){
  const x=rows.find(v=>v.id==id), p=rows.find(v=>v.id===x?.parent)
  const m=x?.month||today.slice(0,7), prev=p?.month||previousMonth(m)
@@ -319,7 +326,7 @@ function render(id){
  '<div class="grid">'+
  kpi('sales','FACTURACIÓN CON IVA',x?money(x.sales):null,'Acumulado desde el día 1')+kpi('goal','META MENSUAL',has?money(x.goal):null,has?'Objetivo vigente':'Meta sin registrar')+
  kpi(has&&delta<=0?'check':'gap',has&&delta<0?'SOBRE LA META':'POR ALCANZAR',has?money(Math.abs(delta)):null,has&&delta<=0?'Meta alcanzada':'Saldo hasta la meta')+'</div>'+
- '<div class="balance">'+
+ localSalesCard(x)+'<div class="balance">'+
  kpi('goal','META PROPORCIONAL AL CORTE',has?money(a.target):null,'Según las horas de apertura transcurridas')+
  kpi(trend(a.gap),'DIFERENCIA FRENTE A LA META AL CORTE',has?(a.gap>0?'+':'')+money(a.gap):null,'Facturación menos meta proporcional')+'</div>'+
  '<div class="duo pace">'+
@@ -364,7 +371,6 @@ function configure(){
  $('#prev legend').textContent='Cierre de '+month(prev)
  $('#ready').textContent=old?'✓ '+month(prev)+' · '+(old.complete?'Cierre guardado':'Corte parcial guardado')+' al '+date(old.cut):'Primera carga · Adjuntá el cierre anterior y el acumulado actual.'
  $('#current').textContent=month(m); f.version.value=cur?.id||0
- f.counter.checked=!!cur?.counterConfirmed
  f.goal.value=cur?.goal?cur.goal/100:'';f.previousGoal.value=old?.goal?old.goal/100:''
  $('#hint').textContent=cur?.initial?'Meta inicial '+money(cur.initial)+'. Cambiar la vigente registra el reajuste.':'La primera meta guardada será la meta inicial.'
  $('#goals').open=$('#options').open=false
