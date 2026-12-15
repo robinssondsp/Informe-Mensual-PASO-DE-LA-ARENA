@@ -9,12 +9,12 @@ from zoneinfo import ZoneInfo
 from pathlib import Path
 from dotenv import load_dotenv
 from fastapi import FastAPI, Request, HTTPException, Depends, Form
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from zeta import pair,number,parse,daily_totals
 from local_channels import local_channels
-from security import Security, SCHEMA, ABSOLUTE, decode_secret
+from security import Security, EphemeralStore, SCHEMA, ABSOLUTE, decode_secret
 load_dotenv()
 url=os.getenv('DATABASE_URL')
 prod=bool(os.getenv('RENDER') or os.getenv('PRODUCTION'))
@@ -22,8 +22,12 @@ key=os.environ['SECRET_KEY'].encode()
 encoded=os.environ['PASSWORD_HASH']
 pending=prod and not url
 mfa_secret=decode_secret(os.getenv('MFA_TOTP_SECRET',''))
-if prod and not pending and mfa_secret is None:
-    raise RuntimeError('Configurar MFA_TOTP_SECRET antes de desplegar')
+auth_store=os.getenv('AUTH_STORE','database')
+if auth_store not in ('database','ephemeral'):
+    raise RuntimeError('AUTH_STORE inválido')
+if (os.getenv('MFA_REQUIRED')=='1' or mfa_secret) and (mfa_secret is None or auth_store!='database'):
+    raise RuntimeError('MFA requiere semilla y almacenamiento persistente')
+auth_log=logging.getLogger('uvicorn.error')
 if len(key)<32: raise RuntimeError('Revisar SECRET_KEY y DATABASE_URL')
 zone=ZoneInfo('America/Montevideo')
 def today():return datetime.now(zone).date()
@@ -42,7 +46,8 @@ def db():
             yield lambda sql,*args:con.execute(sql.replace('?', '%s') if url else sql,args)
     finally:con.close()
 
-security=Security(db,key,encoded,mfa_secret)
+ephemeral=EphemeralStore() if auth_store=='ephemeral' else None
+security=Security(ephemeral.db if ephemeral else db,key,encoded,mfa_secret)
 
 @asynccontextmanager
 async def lifespan(app):
@@ -60,11 +65,11 @@ async def lifespan(app):
         else:
             q('CREATE TABLE IF NOT EXISTS total_informes (id INTEGER PRIMARY KEY, mes TEXT NOT NULL, datos TEXT NOT NULL)')
             q('CREATE INDEX IF NOT EXISTS informes_mes ON total_informes(mes,id)')
-        if url:
+        if url and not ephemeral:
             for table in ('auth_sessions','auth_limits','auth_totp'):
                 ready=q("SELECT has_table_privilege(current_user,?, 'SELECT') AND has_table_privilege(current_user,?, 'INSERT') AND has_table_privilege(current_user,?, 'UPDATE') AND has_table_privilege(current_user,?, 'DELETE')", *(['informes.'+table]*4)).fetchone()
                 if not ready[0]:raise RuntimeError('Ejecutar security_migration.sql con el rol correcto')
-        else:
+        elif not ephemeral:
             for statement in SCHEMA:q(statement)
         seed_photos(q)
     yield
@@ -73,14 +78,22 @@ app.mount('/static',StaticFiles(directory='static'))
 
 @app.middleware('http')
 async def headers(req,call):
+    res=None
     if req.method=='POST':
-        if req.headers.get('sec-fetch-site','same-origin')!='same-origin' or req.headers.get('x-total')!='1':
-            from fastapi.responses import JSONResponse
-            return JSONResponse({'detail':'Origen no permitido.'},403)
-        if int(req.headers.get('content-length','0'))>42*1024**2:
-            from fastapi.responses import JSONResponse
-            return JSONResponse({'detail':'Máximo 10 MB por archivo.'},413)
-    res=await call(req)
+        origin=req.headers.get('origin')
+        expected=os.getenv('APP_ORIGIN',str(req.base_url).rstrip('/'))
+        if req.headers.get('sec-fetch-site','same-origin')!='same-origin' or req.headers.get('x-total')!='1' or (origin and origin!=expected):
+            res=JSONResponse({'detail':'Origen no permitido.'},403)
+        else:
+            try:
+                length=int(req.headers.get('content-length','0'))
+                if length<0:raise ValueError()
+            except ValueError:
+                res=JSONResponse({'detail':'Longitud inválida.'},400)
+            else:
+                if length>42*1024**2:
+                    res=JSONResponse({'detail':'Máximo 10 MB por archivo.'},413)
+    if res is None:res=await call(req)
     res.headers.update({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
     if prod:res.headers['Strict-Transport-Security']='max-age=31536000'
     return res
@@ -98,19 +111,23 @@ def login(req:Request,user:str=Form(),password:str=Form(),otp:str=Form(default='
     ip=req.client.host if req.client else 'local'
     now=int(time.time())
     if not security.allow_attempt(ip,now):
+        auth_log.info('security event=login_throttled')
         raise HTTPException(429,'Esperá cinco minutos para volver a intentar.')
     if len(password)>1024 or len(user)>128 or len(otp)>16:
         raise HTTPException(401,'Credenciales o código incorrectos.')
     salt,digest=encoded.split(':')
     correct=hmac.compare_digest(hashlib.pbkdf2_hmac('sha256',password.encode(),salt.encode(),600000).hex(),digest)
     if not correct or user!='Vendedor':
+        auth_log.info('security event=login_failed')
         raise HTTPException(401,'Credenciales o código incorrectos.')
     token=security.issue(otp,now)
     if not token:
+        auth_log.info('security event=login_failed')
         raise HTTPException(401,'Credenciales o código incorrectos.')
     security.revoke(req.cookies.get('sesion',''))
     res=RedirectResponse('/',303)
     remember(res,token)
+    auth_log.info('security event=login_success')
     return res
 
 @app.post('/logout')
@@ -118,6 +135,7 @@ def logout(req:Request):
     security.revoke(req.cookies.get('sesion',''))
     res=RedirectResponse('/',303)
     res.delete_cookie('sesion',path='/',secure=prod,httponly=True,samesite='strict')
+    auth_log.info('security event=logout')
     return res
 
 @app.get('/')
@@ -125,7 +143,9 @@ def index(req:Request):
     try:auth(req)
     except HTTPException as exc:
         if exc.status_code!=401:raise
-        return FileResponse('login.html')
+        page=Path('login.html').read_text(encoding='utf-8')
+        field='<label>Código de autenticación (6 dígitos)<input name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>' if mfa_secret else ''
+        return HTMLResponse(page.replace('<!-- MFA_FIELD -->',field))
     return FileResponse('panel.html')
 @app.get('/health')
 def health():

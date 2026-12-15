@@ -5,7 +5,7 @@ from openpyxl import Workbook
 from fastapi.testclient import TestClient
 from setup_local import hash_password
 tmp=tempfile.TemporaryDirectory()
-os.environ.update(DB_FILE=str(Path(tmp.name)/'test.db'),PASSWORD_HASH=hash_password('clave-de-prueba'),SECRET_KEY='x'*40,DATABASE_URL='',PRODUCTION='',RENDER='',MFA_TOTP_SECRET='')
+os.environ.update(DB_FILE=str(Path(tmp.name)/'test.db'),PASSWORD_HASH=hash_password('clave-de-prueba'),SECRET_KEY='x'*40,DATABASE_URL='',PRODUCTION='',RENDER='',MFA_TOTP_SECRET='',MFA_REQUIRED='0',AUTH_STORE='database')
 import app
 
 def book(m,day,items):
@@ -89,6 +89,26 @@ class Test(unittest.TestCase):
             self.assertEqual(c.get('/api',headers={'Cookie':'sesion='+token}).status_code,401)
             self.assertEqual(c.post('/login',data=dict(data,otp=otp),follow_redirects=False).status_code,401)
             self.assertEqual(c.get('/api').status_code,401)
+
+ def test_ephemeral_http(self):
+    from unittest.mock import patch
+    from security import EphemeralStore, Security
+    store=EphemeralStore()
+    with patch.object(app,'security',Security(store.db,app.key,app.encoded)):
+        with TestClient(app.app) as c:
+            self.assertNotIn('name="otp"',c.get('/').text)
+            self.assertEqual(c.get('/api').status_code,401)
+            data=dict(user='Vendedor',password='clave-de-prueba')
+            self.assertEqual(c.post('/login',data=data).status_code,403)
+            c.headers.update({'X-Total':'1'})
+            blocked=c.post('/login',data=data,headers={'Origin':'https://other.invalid'})
+            self.assertEqual(blocked.status_code,403)
+            self.assertEqual(blocked.headers['X-Frame-Options'],'DENY')
+            self.assertEqual(c.post('/login',data=data).status_code,200)
+            token=c.cookies.get('sesion')
+            self.assertEqual(c.get('/api').status_code,200)
+            c.post('/logout')
+            self.assertEqual(c.get('/api',headers={'Cookie':'sesion='+token}).status_code,401)
 
  def test_dates(self):
     self.assertEqual(app.matching_cut('2026-01-15'),'2025-12-15')

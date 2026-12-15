@@ -3,7 +3,7 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
-from security import Security, SCHEMA, ABSOLUTE, IDLE, decode_secret, totp
+from security import Security, EphemeralStore, SCHEMA, ABSOLUTE, IDLE, decode_secret, totp
 
 class SecurityTest(unittest.TestCase):
     def setUp(self):
@@ -36,6 +36,15 @@ class SecurityTest(unittest.TestCase):
         self.assertTrue(other.valid(token,self.now+2))
         other.revoke(token)
         self.assertFalse(self.s.valid(token,self.now+3))
+    def test_ephemeral_restart(self):
+        a,b=EphemeralStore(),EphemeralStore()
+        first=Security(a.db,b"x"*32,"synthetic")
+        next_process=Security(b.db,b"x"*32,"synthetic")
+        token=first.issue("",self.now)
+        self.assertTrue(first.valid(token,self.now))
+        self.assertFalse(next_process.valid(token,self.now))
+        first.revoke(token)
+        self.assertFalse(first.valid(token,self.now))
     def test_idle(self):
         token=self.issue()
         self.assertFalse(self.s.valid(token,self.now+IDLE))

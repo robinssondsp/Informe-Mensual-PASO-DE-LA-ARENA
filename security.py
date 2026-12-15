@@ -5,6 +5,9 @@ import hmac
 import re
 import secrets
 import struct
+import sqlite3
+import threading
+from contextlib import contextmanager
 
 ABSOLUTE = 8 * 3600
 IDLE = 30 * 60
@@ -41,6 +44,20 @@ def matching_step(secret, code, now):
         if candidate >= 0 and hmac.compare_digest(totp(secret, candidate), code):
             return candidate
     return None
+
+class EphemeralStore:
+    """Single-process store: every restart invalidates all existing sessions."""
+    def __init__(self):
+        self.connection = sqlite3.connect(":memory:", check_same_thread=False)
+        self.lock = threading.RLock()
+        with self.db() as q:
+            for statement in SCHEMA:
+                q(statement)
+
+    @contextmanager
+    def db(self):
+        with self.lock, self.connection:
+            yield lambda sql, *args: self.connection.execute(sql, args)
 
 class Security:
     def __init__(self, db, key, password_hash, secret=None):
