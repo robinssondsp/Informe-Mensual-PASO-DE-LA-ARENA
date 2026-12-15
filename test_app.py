@@ -5,7 +5,7 @@ from openpyxl import Workbook
 from fastapi.testclient import TestClient
 from setup_local import hash_password
 tmp=tempfile.TemporaryDirectory()
-os.environ.update(DB_FILE=str(Path(tmp.name)/'test.db'),PASSWORD_HASH=hash_password('clave-de-prueba'),SECRET_KEY='x'*40,DATABASE_URL='',PRODUCTION='',RENDER='')
+os.environ.update(DB_FILE=str(Path(tmp.name)/'test.db'),PASSWORD_HASH=hash_password('clave-de-prueba'),SECRET_KEY='x'*40,DATABASE_URL='',PRODUCTION='',RENDER='',MFA_TOTP_SECRET='')
 import app
 
 def book(m,day,items):
@@ -60,11 +60,11 @@ class Test(unittest.TestCase):
         self.assertEqual(rows[0]['comparison'],dict(sales=60090,goal=95000,cut='2025-01-14'))
         self.assertIsNone(rows[1]['comparison'])
         from unittest.mock import patch
+        token=c.cookies.get('sesion')
         with patch('app.time.time',return_value=app.time.time()+9*3600):
-            response=c.get('/api')
-            self.assertEqual(response.status_code,200)
-            self.assertIn('Max-Age=31536000',response.headers['set-cookie'])
+            self.assertEqual(c.get('/api').status_code,401)
         c.post('/logout')
+        self.assertEqual(c.get('/api',headers={'Cookie':'sesion='+token}).status_code,401)
         self.assertEqual(c.get('/api').status_code,401)
 
  def test_dates(self):
