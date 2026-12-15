@@ -5,7 +5,7 @@ from openpyxl import Workbook
 from fastapi.testclient import TestClient
 from setup_local import hash_password
 tmp=tempfile.TemporaryDirectory()
-os.environ.update(DB_FILE=str(Path(tmp.name)/'test.db'),PASSWORD_HASH=hash_password('clave-de-prueba'),SECRET_KEY='x'*40,DATABASE_URL='',PRODUCTION='',RENDER='')
+os.environ.update(DB_FILE=str(Path(tmp.name)/'test.db'),PASSWORD_HASH=hash_password('clave-de-prueba'),SECRET_KEY='x'*40,DATABASE_URL='',PRODUCTION='',RENDER='',MFA_TOTP_SECRET='',MFA_REQUIRED='0',AUTH_STORE='database')
 import app
 
 def book(m,day,items):
@@ -60,12 +60,55 @@ class Test(unittest.TestCase):
         self.assertEqual(rows[0]['comparison'],dict(sales=60090,goal=95000,cut='2025-01-14'))
         self.assertIsNone(rows[1]['comparison'])
         from unittest.mock import patch
+        token=c.cookies.get('sesion')
         with patch('app.time.time',return_value=app.time.time()+9*3600):
-            response=c.get('/api')
-            self.assertEqual(response.status_code,200)
-            self.assertIn('Max-Age=31536000',response.headers['set-cookie'])
+            self.assertEqual(c.get('/api').status_code,401)
         c.post('/logout')
+        self.assertEqual(c.get('/api',headers={'Cookie':'sesion='+token}).status_code,401)
         self.assertEqual(c.get('/api').status_code,401)
+
+ def test_mfa_http(self):
+    from unittest.mock import patch
+    from security import Security,totp
+    secret=b'12345678901234567890'
+    now=1800000000
+    otp=totp(secret,now//30)
+    with tempfile.TemporaryDirectory() as td,patch.dict(os.environ,{'DB_FILE':td+'/auth.db'}),patch.object(app,'security',Security(app.db,app.key,app.encoded,secret)),patch('app.time.time',return_value=now):
+        with TestClient(app.app) as c:
+            c.headers.update({'X-Total':'1'})
+            data=dict(user='Vendedor',password='clave-de-prueba')
+            self.assertEqual(c.post('/login',data=data,follow_redirects=False).status_code,401)
+            self.assertEqual(c.post('/login',data=dict(data,otp='xxxxxx'),follow_redirects=False).status_code,401)
+            response=c.post('/login',data=dict(data,otp=otp),follow_redirects=False)
+            self.assertEqual(response.status_code,303)
+            self.assertIn('HttpOnly',response.headers['set-cookie'])
+            self.assertIn('Max-Age=28800',response.headers['set-cookie'])
+            token=c.cookies.get('sesion')
+            self.assertEqual(c.get('/api').status_code,200)
+            self.assertEqual(c.post('/logout',follow_redirects=False).status_code,303)
+            self.assertEqual(c.get('/api',headers={'Cookie':'sesion='+token}).status_code,401)
+            self.assertEqual(c.post('/login',data=dict(data,otp=otp),follow_redirects=False).status_code,401)
+            self.assertEqual(c.get('/api').status_code,401)
+
+ def test_ephemeral_http(self):
+    from unittest.mock import patch
+    from security import EphemeralStore, Security
+    store=EphemeralStore()
+    with patch.object(app,'security',Security(store.db,app.key,app.encoded)):
+        with TestClient(app.app) as c:
+            self.assertNotIn('name="otp"',c.get('/').text)
+            self.assertEqual(c.get('/api').status_code,401)
+            data=dict(user='Vendedor',password='clave-de-prueba')
+            self.assertEqual(c.post('/login',data=data).status_code,403)
+            c.headers.update({'X-Total':'1'})
+            blocked=c.post('/login',data=data,headers={'Origin':'https://other.invalid'})
+            self.assertEqual(blocked.status_code,403)
+            self.assertEqual(blocked.headers['X-Frame-Options'],'DENY')
+            self.assertEqual(c.post('/login',data=data).status_code,200)
+            token=c.cookies.get('sesion')
+            self.assertEqual(c.get('/api').status_code,200)
+            c.post('/logout')
+            self.assertEqual(c.get('/api',headers={'Cookie':'sesion='+token}).status_code,401)
 
  def test_dates(self):
     self.assertEqual(app.matching_cut('2026-01-15'),'2025-12-15')
