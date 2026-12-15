@@ -53,8 +53,7 @@ class Security:
         return hmac.new(self.key, value.encode(), hashlib.sha256).hexdigest()
 
     def allow_attempt(self, ip, now):
-        scopes = (("global", 40), ("ip:" + self.digest(ip), 8))
-        allowed = True
+        scopes = (("ip:" + self.digest(ip), 8), ("global", 40))
         with self.db() as q:
             q("DELETE FROM auth_limits WHERE window_start<?", now-WINDOW*2)
             for scope, limit in scopes:
@@ -64,8 +63,9 @@ class Security:
                   window_start=CASE WHEN auth_limits.window_start<=? THEN excluded.window_start ELSE auth_limits.window_start END""",
                   scope, now, now-WINDOW, now-WINDOW)
                 count = q("SELECT attempts FROM auth_limits WHERE scope=?", scope).fetchone()[0]
-                allowed = allowed and count <= limit
-        return allowed
+                if count > limit:
+                    return False
+        return True
 
     def issue(self, code, now):
         # A replay and the corresponding session creation are one transaction.

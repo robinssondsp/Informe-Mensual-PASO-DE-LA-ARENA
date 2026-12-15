@@ -81,7 +81,8 @@ async def headers(req,call):
             from fastapi.responses import JSONResponse
             return JSONResponse({'detail':'Máximo 10 MB por archivo.'},413)
     res=await call(req)
-    res.headers.update({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
+    res.headers.update({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
+    if prod:res.headers['Strict-Transport-Security']='max-age=31536000'
     return res
 
 def remember(res,token):

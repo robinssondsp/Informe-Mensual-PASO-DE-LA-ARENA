@@ -56,6 +56,8 @@ class SecurityTest(unittest.TestCase):
     def test_rate_limit(self):
         for _ in range(8):self.assertTrue(self.s.allow_attempt("test-ip",self.now))
         self.assertFalse(self.s.allow_attempt("test-ip",self.now))
+        for _ in range(50):self.assertFalse(self.s.allow_attempt("test-ip",self.now))
+        self.assertTrue(self.s.allow_attempt("another-ip",self.now))
         self.assertTrue(self.s.allow_attempt("test-ip",self.now+300))
     def test_secret_validation(self):
         self.assertIsNone(decode_secret(""))

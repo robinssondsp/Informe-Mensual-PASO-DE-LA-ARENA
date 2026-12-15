@@ -67,6 +67,29 @@ class Test(unittest.TestCase):
         self.assertEqual(c.get('/api',headers={'Cookie':'sesion='+token}).status_code,401)
         self.assertEqual(c.get('/api').status_code,401)
 
+ def test_mfa_http(self):
+    from unittest.mock import patch
+    from security import Security,totp
+    secret=b'12345678901234567890'
+    now=1800000000
+    otp=totp(secret,now//30)
+    with tempfile.TemporaryDirectory() as td,patch.dict(os.environ,{'DB_FILE':td+'/auth.db'}),patch.object(app,'security',Security(app.db,app.key,app.encoded,secret)),patch('app.time.time',return_value=now):
+        with TestClient(app.app) as c:
+            c.headers.update({'X-Total':'1'})
+            data=dict(user='Vendedor',password='clave-de-prueba')
+            self.assertEqual(c.post('/login',data=data,follow_redirects=False).status_code,401)
+            self.assertEqual(c.post('/login',data=dict(data,otp='xxxxxx'),follow_redirects=False).status_code,401)
+            response=c.post('/login',data=dict(data,otp=otp),follow_redirects=False)
+            self.assertEqual(response.status_code,303)
+            self.assertIn('HttpOnly',response.headers['set-cookie'])
+            self.assertIn('Max-Age=28800',response.headers['set-cookie'])
+            token=c.cookies.get('sesion')
+            self.assertEqual(c.get('/api').status_code,200)
+            self.assertEqual(c.post('/logout',follow_redirects=False).status_code,303)
+            self.assertEqual(c.get('/api',headers={'Cookie':'sesion='+token}).status_code,401)
+            self.assertEqual(c.post('/login',data=dict(data,otp=otp),follow_redirects=False).status_code,401)
+            self.assertEqual(c.get('/api').status_code,401)
+
  def test_dates(self):
     self.assertEqual(app.matching_cut('2026-01-15'),'2025-12-15')
     self.assertEqual(app.matching_cut('2024-03-29'),'2024-02-29')
