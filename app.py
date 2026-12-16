@@ -432,14 +432,17 @@ def save(m,form,files,daily=None,prior_daily=None,archive=False,validate_only=Fa
 @app.post('/validate-upload',dependencies=[Depends(auth)])
 @app.post('/upload',dependencies=[Depends(auth)])
 async def upload(req:Request):
-    validate_only=req.url.path=='/validate-upload'
+    validate_only=req.url.path=='/validate-upload' or 'validate' in req.query_params
     try:
         async with req.form(max_files=6,max_fields=10) as form:
+            if 'previewMonth' in form:
+                validate_only=True
+            month=form.get('previewMonth',form.get('month',''))
             files=[]
             for k in ['sales','items','previousSales','previousItems','daily','priorDaily']:
                 f=form.get(k)
                 files.append(await f.read(10485761) if getattr(f,'filename',None) else b'')
-            return await run_in_threadpool(save,form.get('month',''),form,files[:4],*files[4:],validate_only=validate_only)
+            return await run_in_threadpool(save,month,form,files[:4],*files[4:],validate_only=validate_only)
     except ValueError as e:raise HTTPException(422,str(e))
 
 # Photos use a separate prefix in the append-only store. Reports never include image bytes.
