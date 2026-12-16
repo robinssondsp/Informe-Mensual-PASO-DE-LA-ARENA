@@ -25,14 +25,23 @@ def read(data):
     try:
         if data.startswith(b'PK'):
             with ZipFile(BytesIO(data)) as z:
+                entries=z.infolist()
+                if len(entries)>2000: raise ValueError
+                names={i.filename.casefold() for i in entries}
+                if len(names)!=len(entries) or 'xl/workbook.xml' not in names: raise ValueError
+                if any(i.flag_bits & 1 or i.filename.casefold().endswith('vbaproject.bin') for i in entries): raise ValueError
                 if sum(i.file_size for i in z.infolist())>60*1024**2: raise ValueError
-            w=openpyxl.load_workbook(BytesIO(data),data_only=True,read_only=True)
+            w=openpyxl.load_workbook(BytesIO(data),data_only=True,read_only=True,keep_links=False)
             try:
                 s=w.worksheets[0]
                 if (s.max_row or 0)>50000 or (s.max_column or 0)>100: raise ValueError
-                return list(s.iter_rows(values_only=True))
+                if not s.max_row or not s.max_column: s.calculate_dimension(force=True)
+                if s.max_row>50000 or s.max_column>100: raise ValueError
+                return list(s.iter_rows(max_row=s.max_row,max_col=s.max_column,values_only=True))
             finally: w.close()
-        s=xlrd.open_workbook(file_contents=data).sheet_by_index(0)
+        if not data.startswith(bytes.fromhex('d0cf11e0a1b11ae1')): raise ValueError
+        book=xlrd.open_workbook(file_contents=data,on_demand=True)
+        s=book.sheet_by_index(0)
         if s.nrows>50000 or s.ncols>100: raise ValueError
         return [s.row_values(i) for i in range(s.nrows)]
     except Exception:

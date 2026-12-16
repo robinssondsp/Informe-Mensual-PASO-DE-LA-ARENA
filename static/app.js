@@ -28,17 +28,31 @@ const month=m=>new Date(m+'-01T12:00:00').toLocaleDateString('es-UY',{month:'lon
 const date=d=>d.split('-').reverse().join('/')
 const safe=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
 let rows=[],today='',catalog={}
+const checkFilesOnly=!login && new URLSearchParams(location.search).get('validar')==='1'
+if(checkFilesOnly) form.querySelector('button:not([type])').textContent='Validar sin guardar'
 form.onsubmit=async e=>{
  e.preventDefault()
  const b=form.querySelector('button:not([type])'),error=form.querySelector('[role=alert]')
  error.textContent=''; b.disabled=true;b.textContent=login?'Ingresando…':'Validando…'
  try{
-  const r=await post(login?'/login':'/upload',new FormData(form))
+  const data=new FormData(form)
+  if(checkFilesOnly){
+   data.set('previewMonth',data.get('month'))
+   data.delete('month')
+   data.delete('version')
+  }
+  const r=await post(login?'/login':checkFilesOnly?'/upload?validate=1':'/upload',data)
   if(!login&&r.status===401)return location.reload()
   if(!r.ok){let d=(await r.json()).detail;throw Error(typeof d==='string'?d:'Revisá los campos.')}
   if(login)return location.reload()
-  const x=await r.json();await load(x.id);$('dialog').close()
- }catch(e){error.textContent=e.message}finally{b.disabled=false;b.textContent=login?'Ingresar →':'Guardar corte'}
+  const x=await r.json()
+  if(checkFilesOnly){
+   if(!x.valid || x.saved!==false)throw Error('No se pudo confirmar la validación.')
+   error.textContent='Planillas validadas · '+date(x.cut)+' · '+money(x.sales)+' · Sin guardar'
+   return
+  }
+  await load(x.id);$('dialog').close()
+ }catch(e){error.textContent=e.message}finally{b.disabled=false;b.textContent=login?'Ingresar →':checkFilesOnly?'Validar sin guardar':'Guardar corte'}
 }
 function previousMonth(m){
  const d=new Date(m+'-01T12:00:00')

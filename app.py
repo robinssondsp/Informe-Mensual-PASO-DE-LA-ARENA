@@ -76,9 +76,18 @@ async def lifespan(app):
 app=FastAPI(lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url=None)
 app.mount('/static',StaticFiles(directory='static'))
 
+# No existing origin is blocked unless explicitly enabled after provisioning.
+edge_key=os.getenv('TOTAL_EDGE_KEY','').encode()
+edge_only=os.getenv('TOTAL_EDGE_ONLY','0')=='1'
+if (edge_key or edge_only) and (len(edge_key)<32 or not re.fullmatch(rb'[A-Za-z0-9_-]+',edge_key)):
+    raise RuntimeError('Revisar TOTAL_EDGE_KEY')
+
 @app.middleware('http')
 async def headers(req,call):
     res=None
+    verified=bool(edge_key) and hmac.compare_digest(edge_key,req.headers.get("x-total-edge","").encode())
+    if edge_only and not verified and req.url.path!="/health":
+        res=JSONResponse({"detail":"Usá el acceso de Cloudflare."},403)
     if req.method not in ('GET','HEAD','POST','OPTIONS'):
         res=JSONResponse({'detail':'Método no permitido.'},405)
     if req.method=='POST':
@@ -96,6 +105,8 @@ async def headers(req,call):
                 if length>42*1024**2:
                     res=JSONResponse({'detail':'Máximo 10 MB por archivo.'},413)
     if res is None:res=await call(req)
+    if req.url.path in ('/login','/upload','/logout'):
+        auth_log.info('security route=%s edge=%s status=%d',req.url.path,verified,res.status_code)
     res.headers.update({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
     res.headers['Permissions-Policy']='geolocation=(), microphone=(), payment=()'
     res.headers['Cross-Origin-Resource-Policy']='same-origin'
@@ -355,7 +366,7 @@ async def sellers_file(req:Request):
             return await run_in_threadpool(attach_sellers,int(form.get('report','0')),await f.read(10485761))
     except ValueError as e:raise HTTPException(422,str(e))
 
-def save(m,form,files,daily=None,prior_daily=None,archive=False):
+def save(m,form,files,daily=None,prior_daily=None,archive=False,validate_only=False):
     now=today()
     first=date.fromisoformat(m+'-01')
     if first>now or first.year<2000:raise ValueError('Revisá el mes seleccionado.')
@@ -376,6 +387,8 @@ def save(m,form,files,daily=None,prior_daily=None,archive=False):
             ch=report['channels']
             ch['counter']=ch.get('counter',0)+ch.pop('sellers',0)
             report['counterConfirmed']=True
+    if validate_only:
+        return dict(valid=True,saved=False,cut=current['cut'],sales=current['sales'],previous=bool(prior))
     with db() as q:
         if url:q('SELECT pg_advisory_xact_lock(2596190, 174)')
         else:q('BEGIN IMMEDIATE')
@@ -416,15 +429,20 @@ def save(m,form,files,daily=None,prior_daily=None,archive=False):
         result.pop('units',None)
         return result
 
+@app.post('/validate-upload',dependencies=[Depends(auth)])
 @app.post('/upload',dependencies=[Depends(auth)])
 async def upload(req:Request):
+    validate_only=req.url.path=='/validate-upload' or 'validate' in req.query_params
     try:
         async with req.form(max_files=6,max_fields=10) as form:
+            if 'previewMonth' in form:
+                validate_only=True
+            month=form.get('previewMonth',form.get('month',''))
             files=[]
             for k in ['sales','items','previousSales','previousItems','daily','priorDaily']:
                 f=form.get(k)
                 files.append(await f.read(10485761) if getattr(f,'filename',None) else b'')
-            return await run_in_threadpool(save,form.get('month',''),form,files[:4],*files[4:])
+            return await run_in_threadpool(save,month,form,files[:4],*files[4:],validate_only=validate_only)
     except ValueError as e:raise HTTPException(422,str(e))
 
 # Photos use a separate prefix in the append-only store. Reports never include image bytes.
