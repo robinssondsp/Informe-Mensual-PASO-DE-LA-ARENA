@@ -41,6 +41,10 @@ def run():
             def check(b):
                 return c.post('/validate-upload',headers=h,data={'month':'2024-01'},
                     files={'sales':('v.xlsx',sheet()),'items':('a.xlsx',b)})
+            for path in ('/upload?validate=1','/upload'):
+                preview=c.post(path,headers=h,data={'previewMonth':'2024-01'},
+                    files={'sales':('v.xlsx',sheet()),'items':('a.xlsx',sheet(True))})
+                assert preview.status_code==200 and preview.json()['saved'] is False,preview.text
             r=check(sheet(True))
             assert r.status_code==200 and r.json()['saved']==False and r.json()['sales']==10000,r.text
             for data in (b'not excel',sheet(True,11),sheet(),b'PKbroken'):
