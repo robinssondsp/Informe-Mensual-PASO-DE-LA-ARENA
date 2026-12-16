@@ -79,6 +79,8 @@ app.mount('/static',StaticFiles(directory='static'))
 @app.middleware('http')
 async def headers(req,call):
     res=None
+    if req.method not in ('GET','HEAD','POST','OPTIONS'):
+        res=JSONResponse({'detail':'Método no permitido.'},405)
     if req.method=='POST':
         origin=req.headers.get('origin')
         expected=os.getenv('APP_ORIGIN',str(req.base_url).rstrip('/'))
@@ -95,6 +97,8 @@ async def headers(req,call):
                     res=JSONResponse({'detail':'Máximo 10 MB por archivo.'},413)
     if res is None:res=await call(req)
     res.headers.update({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
+    res.headers['Permissions-Policy']='geolocation=(), microphone=(), payment=()'
+    res.headers['Cross-Origin-Resource-Policy']='same-origin'
     if prod:res.headers['Strict-Transport-Security']='max-age=31536000'
     return res
 
