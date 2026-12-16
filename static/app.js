@@ -35,7 +35,13 @@ form.onsubmit=async e=>{
  const b=form.querySelector('button:not([type])'),error=form.querySelector('[role=alert]')
  error.textContent=''; b.disabled=true;b.textContent=login?'Ingresando…':'Validando…'
  try{
-  const r=await post(login?'/login':checkFilesOnly?'/validate-upload':'/upload',new FormData(form))
+  const data=new FormData(form)
+  if(checkFilesOnly){
+   data.set('previewMonth',data.get('month'))
+   data.delete('month')
+   data.delete('version')
+  }
+  const r=await post(login?'/login':checkFilesOnly?'/upload?validate=1':'/upload',data)
   if(!login&&r.status===401)return location.reload()
   if(!r.ok){let d=(await r.json()).detail;throw Error(typeof d==='string'?d:'Revisá los campos.')}
   if(login)return location.reload()
