@@ -12,16 +12,16 @@
   const login = body.classList.contains('login');
   const low = navigator.hardwareConcurrency <= 4 || navigator.deviceMemory <= 4;
   const format = new Intl.NumberFormat('es-UY',{minimumFractionDigits:2,maximumFractionDigits:2});
-  let paused = false, frame, last = 0, dots = [], w, h;
+  let allowMotion = false, paused = false, frame, last = 0, dots = [], w, h;
   try { paused = localStorage.getItem('total.pause') === '1'; } catch {}
   function resize() {
     w = innerWidth; h = innerHeight;
     const scale = Math.min(devicePixelRatio,low ? 1 : 1.5,Math.sqrt(3000000/(w*h)));
     canvas.width = w*scale; canvas.height = h*scale;
     ctx.setTransform(scale,0,0,scale,0,0);
-    const count = Math.min(low ? 22 : w < 700 ? 28 : 65,Math.ceil(w*h/18000)+10);
+    const count = Math.min(low ? 40 : w < 700 ? 52 : 110,Math.ceil(w*h/9500)+18);
     dots = Array.from({length:count},()=>({
-      x:Math.random()*w,y:Math.random()*h,r:.7+Math.random()*1.45,a:Math.random()*6.28
+      x:Math.random()*w,y:Math.random()*h,r:1.2+Math.random()*1.9,a:Math.random()*6.28
     }));
   }
   const ticks = new Map();
@@ -47,17 +47,20 @@
     ctx.clearRect(0,0,w,h);
     ctx.fillStyle = ctx.strokeStyle = login ? '#c0ffff' : '#008da5';
     dots.forEach((p,i)=>{
-      p.x += Math.sin(now/5200+p.a)*dt*7;
-      p.y -= dt*(3+3*p.r);
+      p.x += Math.sin(now/2800+p.a)*dt*16;
+      p.y -= dt*(10+6*p.r);
       if (p.y < -3) p.y=h+3;
       if (p.x < -3) p.x=w+3;
       if (p.x > w+3) p.x=-3;
-      ctx.globalAlpha = (login ? .56 : .32)+.12*Math.sin(now/2100+p.a);
+      ctx.globalAlpha = (login ? .84 : .57)+.12*Math.sin(now/850+p.a);
+      ctx.globalAlpha *= .22;
+      ctx.beginPath(); ctx.arc(p.x,p.y,p.r*2.5,0,Math.PI*2); ctx.fill();
+      ctx.globalAlpha /= .22;
       ctx.beginPath(); ctx.arc(p.x,p.y,p.r,0,Math.PI*2); ctx.fill();
       for (let j=0;j<i;j++) {
         const q=dots[j], dist=(p.x-q.x)**2+(p.y-q.y)**2;
-        if (dist>13500) continue;
-        ctx.globalAlpha = .18*(1-dist/13500);
+        if (dist>24000) continue;
+        ctx.globalAlpha = (login ? .40 : .29)*(1-dist/24000);
         ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);ctx.stroke();
       }
     });
@@ -66,7 +69,7 @@
     cancelAnimationFrame(frame);
     ticks.forEach((_,el)=>el.removeAttribute('data-tick'));
     ticks.clear();
-    const on = !paused && !reduced.matches;
+    const on = !paused && (!reduced.matches || allowMotion);
     body.classList.toggle('flow',on);
     button.textContent = on ? 'Ⅱ' : '▶';
     button.title = on ? 'Pausar animaciones' : 'Activar animaciones';
@@ -74,12 +77,13 @@
     if (on && !document.hidden) {resize();frame=requestAnimationFrame(draw);}
   }
   button.onclick = () => {
-    paused = !paused;
+    paused = body.classList.contains('flow');
+    allowMotion = !paused && reduced.matches;
     try {localStorage.setItem('total.pause',paused?'1':'0');} catch {}
     sync();
   };
   document.addEventListener('visibilitychange',sync);
-  reduced.addEventListener('change',sync);
+  reduced.addEventListener('change',()=>{allowMotion=false;sync();});
   addEventListener('resize',()=>{if(body.classList.contains('flow')) resize();});
   sync();
   const report = document.getElementById('report');
