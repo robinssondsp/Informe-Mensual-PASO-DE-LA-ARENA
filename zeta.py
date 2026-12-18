@@ -6,6 +6,9 @@ from zipfile import ZipFile
 import openpyxl
 import xlrd
 
+class ReportError(ValueError):
+    """Only curated messages may be shown to users."""
+
 def norm(s):
     return ''.join(c for c in unicodedata.normalize('NFD',str(s or '').strip().upper()) if not unicodedata.combining(c))
 
@@ -18,10 +21,10 @@ def number(x):
             raise ValueError
         return n
     except (InvalidOperation, ValueError):
-        raise ValueError('Hay un importe o cantidad inválidos.')
+        raise ReportError('Hay un importe o cantidad inválidos.')
 
 def read(data):
-    if len(data)>10*1024**2: raise ValueError('El archivo supera 10 MB.')
+    if len(data)>10*1024**2: raise ReportError('El archivo supera 10 MB.')
     try:
         if data.startswith(b'PK'):
             with ZipFile(BytesIO(data)) as z:
@@ -30,7 +33,12 @@ def read(data):
                 names={i.filename.casefold() for i in entries}
                 if len(names)!=len(entries) or 'xl/workbook.xml' not in names: raise ValueError
                 if any(i.flag_bits & 1 or i.filename.casefold().endswith('vbaproject.bin') for i in entries): raise ValueError
+                if '[content_types].xml' not in names: raise ValueError
+                if any(n.startswith(('/', 'xl/activex/', 'xl/embeddings/', 'xl/macrosheets/'))
+                       or '\\' in n or '..' in n.split('/') for n in names): raise ValueError
                 if sum(i.file_size for i in z.infolist())>60*1024**2: raise ValueError
+                types=z.read('[Content_Types].xml').lower()
+                if any(k in types for k in (b'macroenabled',b'vbaproject',b'activex')): raise ValueError
             w=openpyxl.load_workbook(BytesIO(data),data_only=True,read_only=True,keep_links=False)
             try:
                 s=w.worksheets[0]
@@ -41,26 +49,29 @@ def read(data):
             finally: w.close()
         if not data.startswith(bytes.fromhex('d0cf11e0a1b11ae1')): raise ValueError
         book=xlrd.open_workbook(file_contents=data,on_demand=True)
-        s=book.sheet_by_index(0)
-        if s.nrows>50000 or s.ncols>100: raise ValueError
-        return [s.row_values(i) for i in range(s.nrows)]
+        try:
+            s=book.sheet_by_index(0)
+            if s.nrows>50000 or s.ncols>100: raise ValueError
+            return [s.row_values(i) for i in range(s.nrows)]
+        finally:
+            book.release_resources()
     except Exception:
-        raise ValueError('Excel inválido o demasiado grande. Usá el XLSX o XLS original de Zeta.')
+        raise ReportError('Excel inválido o demasiado grande. Usá el XLSX o XLS original de Zeta.')
 
 def parse(data, items, channels=None, sellers=None):
     rows=read(data)
     title=' '.join(norm(v) for r in rows[:4] for v in r)
     kind='ARTICULO' if items else 'VENDEDOR'
-    if 'VENTAS POR '+kind not in title: raise ValueError('Se esperaba Ventas por '+('Artículo' if items else 'Vendedor')+'.')
+    if 'VENTAS POR '+kind not in title: raise ReportError('Se esperaba Ventas por '+('Artículo' if items else 'Vendedor')+'.')
     if not items and ('IVA INCLUIDO' not in title or 'EXPRESADOS EN $' not in title):
-        raise ValueError('Exportá Ventas por Vendedor en pesos con IVA incluido.')
+        raise ReportError('Exportá Ventas por Vendedor en pesos con IVA incluido.')
     ds=re.findall(r'\b\d{1,2}/\d{1,2}/(?:\d{4}|\d{2})\b',title)
-    if len(ds)!=2: raise ValueError('No se pudo identificar el período de Zeta.')
+    if len(ds)!=2: raise ReportError('No se pudo identificar el período de Zeta.')
     dates=[datetime.strptime(d,'%d/%m/%Y' if len(d.split('/')[-1])==4 else '%d/%m/%y').date() for d in ds]
     for i,r in enumerate(rows[:20]):
         h=list(map(norm,r))
         if {kind,'NOMBRE','TOTAL $','CANTIDAD' if items else 'COMPROBANTES'}<=set(h): break
-    else: raise ValueError('Faltan columnas requeridas de Zeta.')
+    else: raise ReportError('Faltan columnas requeridas de Zeta.')
     total=Decimal(0)
     skus={}
     for j,row in enumerate(rows[i+1:],i+2):
@@ -68,9 +79,9 @@ def parse(data, items, channels=None, sellers=None):
         raw=d['TOTAL $']
         if not d[kind] and not d['NOMBRE']:
             if raw in (None,''):continue
-            if total!=number(raw):raise ValueError('El detalle no coincide con el total de Zeta.')
+            if total!=number(raw):raise ReportError('El detalle no coincide con el total de Zeta.')
             if items and sum(v['qty'] for v in skus.values())!=number(d['CANTIDAD']):
-                raise ValueError('La suma de unidades difiere del total de Zeta.')
+                raise ReportError('La suma de unidades difiere del total de Zeta.')
             break
         amount=number(raw)
         total+=amount
@@ -93,10 +104,10 @@ def parse(data, items, channels=None, sellers=None):
                     items=qty('ARTICULOS'),receipts=qty('COMPROBANTES')))
         if items:
             code=str(d[kind] or '').strip().upper()
-            if not code:raise ValueError(f'Falta el SKU en la fila {j}.')
+            if not code:raise ReportError(f'Falta el SKU en la fila {j}.')
             item=skus.setdefault(code,dict(code=code,name=str(d['NOMBRE'] or code).strip(),qty=Decimal(0)))
             item['qty']+=number(d['CANTIDAD'])
-    else:raise ValueError('No se encontró la fila total de Zeta.')
+    else:raise ReportError('No se encontró la fila total de Zeta.')
     return dates,int(total*100),skus
 
 def pair(sales,products,month,complete,today):
@@ -104,12 +115,12 @@ def pair(sales,products,month,complete,today):
     sellers=[]
     dates,cents,_=parse(sales,False,channels,sellers)
     other,_,skus=parse(products,True)
-    if dates!=other:raise ValueError('Las dos planillas deben tener las mismas fechas.')
+    if dates!=other:raise ReportError('Las dos planillas deben tener las mismas fechas.')
     a,b=dates
     if a!=date.fromisoformat(month+'-01') or b<a or b.strftime('%Y-%m')!=month or b>today:
-        raise ValueError(f'Para {month} exportá desde el día 1 hasta el corte del mismo mes, sin fechas futuras.')
+        raise ReportError('Exportá desde el día 1 hasta el corte del mismo mes, sin fechas futuras.')
     if complete and b.day!=calendar.monthrange(b.year,b.month)[1]:
-        raise ValueError('El mes anterior debe incluir hasta el último día calendario.')
+        raise ReportError('El mes anterior debe incluir hasta el último día calendario.')
     best=sorted((v for v in skus.values() if v['qty']>0),key=lambda v:(-v['qty'],v['code']))[:4]
     return dict(month=month,cut=b.isoformat(),sales=cents,channels=channels,sellers=sellers,units={k:str(v['qty']) for k,v in skus.items()},top=[dict(x,qty=str(x['qty'])) for x in best])
 
@@ -120,7 +131,7 @@ def daily_totals(data,cut,sales):
     for i,row in enumerate(rows[:20]):
         h=list(map(norm,row))
         if 'FECHA' in h and 'TOTAL $' in h:break
-    else:raise ValueError('El detalle diario necesita las columnas Fecha y Total $.')
+    else:raise ReportError('El detalle diario necesita las columnas Fecha y Total $.')
     for row in rows[i+1:]:
         d=dict(zip(h,row))
         day=d.get('FECHA')
@@ -128,10 +139,10 @@ def daily_totals(data,cut,sales):
         if isinstance(day,datetime):day=day.date()
         if not isinstance(day,date):
             try:day=datetime.strptime(str(day).strip(),'%d/%m/%Y').date()
-            except ValueError:raise ValueError('Usá fechas DD/MM/AAAA en el detalle diario.')
+            except ValueError:raise ReportError('Usá fechas DD/MM/AAAA en el detalle diario.')
         if not end.replace(day=1)<=day<=end or day.day in values:
-            raise ValueError('El detalle diario tiene fechas repetidas o fuera del período.')
+            raise ReportError('El detalle diario tiene fechas repetidas o fuera del período.')
         values[day.day]=int(number(d.get('TOTAL $'))*100)
-    if len(values)!=end.day:raise ValueError('Faltan días en el detalle diario. Incluí ceros para días sin ventas.')
-    if sum(values.values())!=sales:raise ValueError('El detalle diario no coincide con la facturación con IVA.')
+    if len(values)!=end.day:raise ReportError('Faltan días en el detalle diario. Incluí ceros para días sin ventas.')
+    if sum(values.values())!=sales:raise ReportError('El detalle diario no coincide con la facturación con IVA.')
     return [values[d] for d in range(1,end.day+1)]

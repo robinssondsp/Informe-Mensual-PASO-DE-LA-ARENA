@@ -1,7 +1,7 @@
 import base64, re, logging
 from fastapi.responses import Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.exception_handlers import request_validation_exception_handler
+from zeta import ReportError
 import os, json, sqlite3, secrets, hmac, hashlib, time, calendar
 from collections import defaultdict
 from decimal import Decimal
@@ -30,13 +30,27 @@ if auth_store not in ('database','ephemeral'):
 if (os.getenv('MFA_REQUIRED')=='1' or mfa_secret) and (mfa_secret is None or auth_store!='database'):
     raise RuntimeError('MFA requiere semilla y almacenamiento persistente')
 auth_log=logging.getLogger('uvicorn.error')
+
+class PrivateAccessLog(logging.Filter):
+    def filter(self,record):
+        # Uvicorn access tuple: address, method, target, version, status.
+        if isinstance(record.args,tuple) and len(record.args)==5:
+            _,method,target,version,status=record.args
+            path=str(target).split('?',1)[0]
+            if path not in {'/','/api','/health','/login','/logout','/annual','/calendar',
+                            '/comparison','/upload','/validate-upload','/photos','/sellers'}:
+                path='/static' if path.startswith('/static/') else '/other'
+            record.args=('private',method,path,version,status)
+        return True
+
+logging.getLogger('uvicorn.access').addFilter(PrivateAccessLog())
 if len(key)<32: raise RuntimeError('Revisar SECRET_KEY y DATABASE_URL')
 zone=ZoneInfo('America/Montevideo')
 def today():return datetime.now(zone).date()
 
 @contextmanager
 def db():
-    if pending:raise HTTPException(503,'Falta conectar la base de datos.')
+    if pending:raise HTTPException(503,'Servicio temporalmente no disponible.')
     if url:
         import psycopg
         opts={'sslmode':'require','options':'-c search_path=informes'}
@@ -107,12 +121,22 @@ async def headers(req,call):
             else:
                 if length>42*1024**2:
                     res=JSONResponse({'detail':'Máximo 10 MB por archivo.'},413)
-    if res is None:res=await call(req)
-    if req.url.path in ('/login','/upload','/logout','/validate-upload','/calendar','/comparison','/sellers','/photos'):
+    if res is None:
+        try:
+            res=await call(req)
+        except Exception:
+            # Do not propagate private payloads or database details into logs.
+            route=req.scope.get('route')
+            auth_log.error('security event=internal_error route=%s edge=%s status=500',
+                           getattr(route,'path','unknown'),verified)
+            res=JSONResponse({'detail':'No se pudo completar la operación.'},500)
+    if req.url.path in ('/login','/upload','/logout','/validate-upload','/calendar','/comparison','/sellers','/photos','/annual'):
         auth_log.info('security route=%s edge=%s status=%d',req.url.path,verified,res.status_code)
-    res.headers.update({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
+    res.headers.update({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; object-src 'none'; frame-src 'none'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
     res.headers['Permissions-Policy']='geolocation=(), microphone=(), payment=()'
     res.headers['Cross-Origin-Resource-Policy']='same-origin'
+    res.headers['Cross-Origin-Opener-Policy']='same-origin'
+    res.headers['X-Robots-Tag']='noindex, nofollow, noarchive'
     if prod:res.headers['Strict-Transport-Security']='max-age=31536000'
     return res
 
@@ -124,6 +148,10 @@ def auth(req:Request):
     if not security.valid(req.cookies.get('sesion',''),int(time.time())):
         raise HTTPException(401,'Ingresá nuevamente.')
 
+def invalid_report(exc):
+    message=str(exc) if isinstance(exc,ReportError) else 'Revisá los datos y el formato del archivo.'
+    return HTTPException(422,message)
+
 def audit_auth(req,event):
     # Correlate the event with the verified proxy without logging user input.
     auth_log.info('security event=%s edge=%s',event,req.state.edge_verified)
@@ -132,7 +160,7 @@ def audit_auth(req,event):
 async def validation_error(req,exc):
     if req.url.path=='/login':
         return JSONResponse({'detail':'Revisá los campos de ingreso.'},422)
-    return await request_validation_exception_handler(req,exc)
+    return JSONResponse({'detail':'Revisá los campos y el formato de la solicitud.'},422)
 
 @app.post('/login')
 def login(req:Request,user:str=Form(),password:str=Form(),otp:str=Form(default='')):
@@ -196,9 +224,9 @@ def report_time(x):
 def validate_time(record,raw,now):
     if not raw:return
     if not re.fullmatch(r'(?:[01][0-9]|2[0-3]):[0-5][0-9]',raw):
-        raise ValueError('Usá una hora de corte válida en formato HH:MM.')
+        raise ReportError('Usá una hora de corte válida en formato HH:MM.')
     if record['cut']==now.date().isoformat() and raw>now.strftime('%H:%M'):
-        raise ValueError('La hora del corte no puede ser futura en Uruguay.')
+        raise ReportError('La hora del corte no puede ser futura en Uruguay.')
     record['cutTime']=raw
 
 def month_calendar(q,month):
@@ -207,7 +235,7 @@ def month_calendar(q,month):
 
 def minutes(raw):
     if not isinstance(raw,str) or not re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d',raw):
-        raise ValueError('Horario inválido.')
+        raise ReportError('Horario inválido.')
     return int(raw[:2])*60+int(raw[3:])
 
 def schedule(day,exceptions):
@@ -224,30 +252,31 @@ def finished(row,exceptions):
 def save_calendar(month:str=Form(),changes:str=Form(),version:int=Form()):
     try:
         first=date.fromisoformat(month+'-01')
-        if len(month)!=7 or first.year<2000 or len(changes)>5000:raise ValueError('Mes o calendario inválido.')
+        if len(month)!=7 or first.year<2000 or len(changes)>5000:raise ReportError('Mes o calendario inválido.')
         entries=json.loads(changes)
-        if not isinstance(entries,dict):raise ValueError('Revisá el calendario.')
+        if not isinstance(entries,dict):raise ReportError('Revisá el calendario.')
         exceptions={}
         for key,times in entries.items():
             day=date.fromisoformat(key)
-            if day.isoformat()!=key or key[:7]!=month:raise ValueError('Fecha fuera del mes seleccionado.')
-            if not isinstance(times,list) or len(times) not in (0,2):raise ValueError('Faltan horarios.')
+            if day.isoformat()!=key or key[:7]!=month:raise ReportError('Fecha fuera del mes seleccionado.')
+            if not isinstance(times,list) or len(times) not in (0,2):raise ReportError('Faltan horarios.')
             period=[minutes(t) for t in times]
-            if period and period[1]<=period[0]:raise ValueError('El cierre debe ser posterior a la apertura.')
+            if period and period[1]<=period[0]:raise ReportError('El cierre debe ser posterior a la apertura.')
             if period!=schedule(day,{}):exceptions[key]=period
         if not any(schedule(first.replace(day=i),exceptions) for i in range(1,calendar.monthrange(first.year,first.month)[1]+1)):
-            raise ValueError('El mes debe tener horas operativas.')
+            raise ReportError('El mes debe tener horas operativas.')
         with db() as q:
             if url:q('SELECT pg_advisory_xact_lock(2596190, 174)')
             else:q('BEGIN IMMEDIATE')
             tag='cal:'+month
             base=latest(q,tag)
-            if version!=(base['id'] if base else 0):raise ValueError('El calendario cambió. Actualizá la página.')
+            if version!=(base['id'] if base else 0):raise ReportError('El calendario cambió. Actualizá la página.')
             if (base or {}).get('exceptions',{})!=exceptions:
                 record=dict(calendarMonth=month,exceptions=exceptions,saved=datetime.now(zone).isoformat(timespec='seconds'))
                 q('INSERT INTO total_informes(mes,datos) VALUES(?,?)',tag,json.dumps(record))
         return {'ok':True}
-    except ValueError as e:raise HTTPException(422,str(e))
+    except ValueError as exc:
+        raise invalid_report(exc) from None
 
 def closed(x,exceptions=None):
     if not x:return False
@@ -319,22 +348,22 @@ def add_reference(report_id,goal,data,items=None):
     sellers=[]
     dates,cents,_=parse(data,False,{},sellers)
     goal=int(number(goal)*100)
-    if goal<=0:raise ValueError('La meta vigente al corte debe ser positiva.')
+    if goal<=0:raise ReportError('La meta vigente al corte debe ser positiva.')
     with db() as q:
         if url:q('SELECT pg_advisory_xact_lock(2596190, 174)')
         else:q('BEGIN IMMEDIATE')
         row=q('SELECT datos FROM total_informes WHERE id=?',report_id).fetchone()
-        if not row or not json.loads(row[0]).get('month'):raise ValueError('Informe inexistente.')
+        if not row or not json.loads(row[0]).get('month'):raise ReportError('Informe inexistente.')
         target=matching_cut(json.loads(row[0])['cut'])
         if not target or dates[0]!=dates[1].replace(day=1) or dates[1].isoformat()!=target:
-            raise ValueError('El archivo debe cubrir exactamente el período indicado, desde el día 1.')
+            raise ReportError('El archivo debe cubrir exactamente el período indicado, desde el día 1.')
         m=target[:7]
         for (raw,) in q('SELECT datos FROM total_informes WHERE mes IN (?,?)',m,'ref:'+m).fetchall():
-            if json.loads(raw)['cut']==target:raise ValueError('Ya hay un corte para esa fecha. Actualizá la página.')
+            if json.loads(raw)['cut']==target:raise ReportError('Ya hay un corte para esa fecha. Actualizá la página.')
         record=dict(reference=True,sellers=sellers,cut=target,goal=goal,sales=cents,saved=datetime.now(zone).isoformat(timespec='seconds'))
         if items:
             period,_,skus=parse(items,True)
-            if period!=dates:raise ValueError('Las fechas de artículos no coinciden con la comparación.')
+            if period!=dates:raise ReportError('Las fechas de artículos no coinciden con la comparación.')
             record['units']={k:str(v['qty']) for k,v in skus.items()}
         q('INSERT INTO total_informes(mes,datos) VALUES(?,?)','ref:'+m,json.dumps(record))
     return {'id':report_id}
@@ -344,11 +373,12 @@ async def comparison(req:Request):
     try:
         async with req.form(max_files=2,max_fields=3) as form:
             f=form.get('sales')
-            if not getattr(f,'filename',None):raise ValueError('Seleccioná Ventas por Vendedor.')
+            if not getattr(f,'filename',None):raise ReportError('Seleccioná Ventas por Vendedor.')
             items=form.get('items')
             raw=await items.read(10485761) if getattr(items,'filename',None) else None
             return await run_in_threadpool(add_reference,int(form.get('report','0')),form.get('goal',''),await f.read(10485761),raw)
-    except ValueError as e:raise HTTPException(422,str(e))
+    except ValueError as exc:
+        raise invalid_report(exc) from None
 
 def attach_sellers(report_id,data):
     channels,sellers={},[]
@@ -359,12 +389,12 @@ def attach_sellers(report_id,data):
         record=q('SELECT datos FROM total_informes WHERE id=?',report_id).fetchone()
         r=json.loads(record[0]) if record else {}
         if r.get('reference'):r['month']=r['cut'][:7]
-        if not r.get('month'):raise ValueError('Informe inexistente.')
+        if not r.get('month'):raise ReportError('Informe inexistente.')
         tag='vend:'+str(report_id)
         if r.get('sellers') or q('SELECT id FROM total_informes WHERE mes=?',tag).fetchone():
-            raise ValueError('Este corte ya tiene desglose. Actualizá la página.')
+            raise ReportError('Este corte ya tiene desglose. Actualizá la página.')
         if dates!=[date.fromisoformat(r['month']+'-01'),date.fromisoformat(r['cut'])] or cents!=r['sales']:
-            raise ValueError('Las fechas o el total con IVA no coinciden con el corte seleccionado.')
+            raise ReportError('Las fechas o el total con IVA no coinciden con el corte seleccionado.')
         if r.get('counterConfirmed'):
             channels['counter']=channels.get('counter',0)+channels.pop('sellers',0)
         extra=dict(detailOf=report_id,sellers=sellers,channels=channels)
@@ -376,17 +406,18 @@ async def sellers_file(req:Request):
     try:
         async with req.form(max_files=1,max_fields=1) as form:
             f=form.get('sales')
-            if not getattr(f,'filename',None):raise ValueError('Seleccioná Ventas por Vendedor.')
+            if not getattr(f,'filename',None):raise ReportError('Seleccioná Ventas por Vendedor.')
             return await run_in_threadpool(attach_sellers,int(form.get('report','0')),await f.read(10485761))
-    except ValueError as e:raise HTTPException(422,str(e))
+    except ValueError as exc:
+        raise invalid_report(exc) from None
 
 def save(m,form,files,daily=None,prior_daily=None,archive=False,validate_only=False):
     now=today()
     first=date.fromisoformat(m+'-01')
-    if first>now or first.year<2000:raise ValueError('Revisá el mes seleccionado.')
+    if first>now or first.year<2000:raise ReportError('Revisá el mes seleccionado.')
     prev=previous(m)
-    if archive and m>=now.strftime('%Y-%m'):raise ValueError('Elegí un mes anterior para completar el año.')
-    if any(files[2:]) and not all(files[2:]):raise ValueError('Adjuntá las dos planillas del mes anterior.')
+    if archive and m>=now.strftime('%Y-%m'):raise ReportError('Elegí un mes anterior para completar el año.')
+    if any(files[2:]) and not all(files[2:]):raise ReportError('Adjuntá las dos planillas del mes anterior.')
     current=pair(*files[:2],m,archive,now)
     prior=pair(*files[2:],prev,True,now) if all(files[2:]) else None
     stamp=datetime.now(zone)
@@ -394,7 +425,7 @@ def save(m,form,files,daily=None,prior_daily=None,archive=False,validate_only=Fa
     if daily:current['daily']=daily_totals(daily,current['cut'],current['sales'])
     if form.get('days'):
         days=int(form['days'])
-        if not 1<=days<=int(current['cut'][-2:]):raise ValueError('Revisá la cantidad de días operativos al corte.')
+        if not 1<=days<=int(current['cut'][-2:]):raise ReportError('Revisá la cantidad de días operativos al corte.')
         current['days']=days
     for report in (current,prior):
         if report and form.get('counter')=='on':
@@ -409,8 +440,8 @@ def save(m,form,files,daily=None,prior_daily=None,archive=False,validate_only=Fa
         def store(x,old,field,parent):
             raw=form.get(field,'')
             goal=int(number(raw)*100) if raw else (old or {}).get('goal')
-            if goal is not None and goal<=0:raise ValueError('La meta debe ser positiva.')
-            if old and x['cut']<old['cut']:raise ValueError('El corte es anterior al último guardado.')
+            if goal is not None and goal<=0:raise ReportError('La meta debe ser positiva.')
+            if old and x['cut']<old['cut']:raise ReportError('El corte es anterior al último guardado.')
             x.update(goal=goal,initial=(old or {}).get('initial') or goal,parent=parent)
             if old and x['cut']==old['cut']:
                 if x['sales']==old['sales'] and 'daily' in old:x.setdefault('daily',old['daily'])
@@ -422,20 +453,20 @@ def save(m,form,files,daily=None,prior_daily=None,archive=False,validate_only=Fa
             return latest(q,x['month'])
         old=latest(q,prev)
         cur=latest(q,m)
-        if str(cur['id'] if cur else 0)!=form.get('version'):raise ValueError('El informe cambió. Actualizá la página.')
+        if str(cur['id'] if cur else 0)!=form.get('version'):raise ReportError('El informe cambió. Actualizá la página.')
         if archive:
-            if closed(cur):raise ValueError('Este mes ya tiene un cierre guardado.')
+            if closed(cur):raise ReportError('Este mes ya tiene un cierre guardado.')
             current['archive']=True
             if cur and cur.get('counterConfirmed'):
                 ch=current['channels']
                 ch['counter']=ch.get('counter',0)+ch.pop('sellers',0)
                 current['counterConfirmed']=True
         elif prior:
-            if closed(old):raise ValueError('Ya existe un cierre anterior. Actualizá la página.')
+            if closed(old):raise ReportError('Ya existe un cierre anterior. Actualizá la página.')
             old=store(prior,old,'previousGoal',old['parent'] if old else None)
         elif not old:
-            raise ValueError('Para empezar, adjuntá también las dos planillas del mes anterior.')
-        if prior_daily and not closed(old):raise ValueError('El detalle anterior requiere un cierre completo.')
+            raise ReportError('Para empezar, adjuntá también las dos planillas del mes anterior.')
+        if prior_daily and not closed(old):raise ReportError('El detalle anterior requiere un cierre completo.')
         if prior_daily:
             current['priorDaily']=daily_totals(prior_daily,old['cut'],old['sales'])
         elif cur and 'priorDaily' in cur:current['priorDaily']=cur['priorDaily']
@@ -457,7 +488,8 @@ async def upload(req:Request):
                 f=form.get(k)
                 files.append(await f.read(10485761) if getattr(f,'filename',None) else b'')
             return await run_in_threadpool(save,month,form,files[:4],*files[4:],validate_only=validate_only)
-    except ValueError as e:raise HTTPException(422,str(e))
+    except ValueError as exc:
+        raise invalid_report(exc) from None
 
 # Photos use a separate prefix in the append-only store. Reports never include image bytes.
 def photo_index(q):
@@ -466,13 +498,13 @@ def photo_index(q):
 def clean_sku(code):
     code=code.strip().upper()
     if not re.fullmatch(r'[A-Z0-9][A-Z0-9._/+ -]{0,63}',code):
-        raise ValueError('Revisá el código SKU.')
+        raise ReportError('Revisá el código SKU.')
     return code
 
 def store_photo(q,code,raw):
     code=clean_sku(code)
     if len(raw)>900000 or raw[:4]!=b'RIFF' or raw[8:12]!=b'WEBP' or len(raw)<32:
-        raise ValueError('Imagen inválida. Seleccioná otra foto.')
+        raise ReportError('Imagen inválida. Seleccioná otra foto.')
     payload=json.dumps({'webp':base64.b64encode(raw).decode('ascii')})
     q('INSERT INTO total_informes(mes,datos) VALUES(?,?)','foto:'+code,payload)
 
@@ -501,10 +533,11 @@ def upload_photo(sku:str=Form(),image:str=Form(),version:int=Form()):
             if url:q('SELECT pg_advisory_xact_lock(2596190, 175)')
             else:q('BEGIN IMMEDIATE')
             if photo_index(q).get(code,0)!=version:
-                raise ValueError('La foto ya cambió. Actualizá la página.')
+                raise ReportError('La foto ya cambió. Actualizá la página.')
             store_photo(q,code,raw)
             return {'catalog':photo_index(q)}
-    except ValueError as error:raise HTTPException(422,str(error))
+    except ValueError as exc:
+        raise invalid_report(exc) from None
 
 @app.get('/annual',dependencies=[Depends(auth)])
 def annual(year:int):
@@ -554,8 +587,9 @@ async def archive_month(req:Request):
             data=[]
             for key in ('sales','items'):
                 f=form.get(key)
-                if not getattr(f,'filename',None):raise ValueError('Faltan planillas de Zeta.')
+                if not getattr(f,'filename',None):raise ReportError('Faltan planillas de Zeta.')
                 data.append(await f.read(10485761))
             result=await run_in_threadpool(save,form.get('month',''),{'version':form.get('version')},data+[b'',b''],archive=True)
             return {'id':result['id']}
-    except ValueError as e:raise HTTPException(422,str(e))
+    except ValueError as exc:
+        raise invalid_report(exc) from None
