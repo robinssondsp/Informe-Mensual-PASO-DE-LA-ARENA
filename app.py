@@ -1,5 +1,7 @@
 import base64, re, logging
 from fastapi.responses import Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import request_validation_exception_handler
 import os, json, sqlite3, secrets, hmac, hashlib, time, calendar
 from collections import defaultdict
 from decimal import Decimal
@@ -86,6 +88,7 @@ if (edge_key or edge_only) and (len(edge_key)<32 or not re.fullmatch(rb'[A-Za-z0
 async def headers(req,call):
     res=None
     verified=bool(edge_key) and hmac.compare_digest(edge_key,req.headers.get("x-total-edge","").encode())
+    req.state.edge_verified=verified
     if edge_only and not verified and req.url.path!="/health":
         res=JSONResponse({"detail":"Usá el acceso de Cloudflare."},403)
     if req.method not in ('GET','HEAD','POST','OPTIONS'):
@@ -105,7 +108,7 @@ async def headers(req,call):
                 if length>42*1024**2:
                     res=JSONResponse({'detail':'Máximo 10 MB por archivo.'},413)
     if res is None:res=await call(req)
-    if req.url.path in ('/login','/upload','/logout'):
+    if req.url.path in ('/login','/upload','/logout','/validate-upload','/calendar','/comparison','/sellers','/photos'):
         auth_log.info('security route=%s edge=%s status=%d',req.url.path,verified,res.status_code)
     res.headers.update({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
     res.headers['Permissions-Policy']='geolocation=(), microphone=(), payment=()'
@@ -121,28 +124,39 @@ def auth(req:Request):
     if not security.valid(req.cookies.get('sesion',''),int(time.time())):
         raise HTTPException(401,'Ingresá nuevamente.')
 
+def audit_auth(req,event):
+    # Correlate the event with the verified proxy without logging user input.
+    auth_log.info('security event=%s edge=%s',event,req.state.edge_verified)
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(req,exc):
+    if req.url.path=='/login':
+        return JSONResponse({'detail':'Revisá los campos de ingreso.'},422)
+    return await request_validation_exception_handler(req,exc)
+
 @app.post('/login')
 def login(req:Request,user:str=Form(),password:str=Form(),otp:str=Form(default='')):
     ip=req.client.host if req.client else 'local'
     now=int(time.time())
     if not security.allow_attempt(ip,now):
-        auth_log.info('security event=login_throttled')
+        audit_auth(req,'login_throttled')
         raise HTTPException(429,'Esperá cinco minutos para volver a intentar.')
     if len(password)>1024 or len(user)>128 or len(otp)>16:
+        audit_auth(req,'login_failed')
         raise HTTPException(401,'Credenciales o código incorrectos.')
     salt,digest=encoded.split(':')
     correct=hmac.compare_digest(hashlib.pbkdf2_hmac('sha256',password.encode(),salt.encode(),600000).hex(),digest)
     if not correct or user!='Vendedor':
-        auth_log.info('security event=login_failed')
+        audit_auth(req,'login_failed')
         raise HTTPException(401,'Credenciales o código incorrectos.')
     token=security.issue(otp,now)
     if not token:
-        auth_log.info('security event=login_failed')
+        audit_auth(req,'login_failed')
         raise HTTPException(401,'Credenciales o código incorrectos.')
     security.revoke(req.cookies.get('sesion',''))
     res=RedirectResponse('/',303)
     remember(res,token)
-    auth_log.info('security event=login_success')
+    audit_auth(req,'login_success')
     return res
 
 @app.post('/logout')
@@ -150,7 +164,7 @@ def logout(req:Request):
     security.revoke(req.cookies.get('sesion',''))
     res=RedirectResponse('/',303)
     res.delete_cookie('sesion',path='/',secure=prod,httponly=True,samesite='strict')
-    auth_log.info('security event=logout')
+    audit_auth(req,'logout')
     return res
 
 @app.get('/')
