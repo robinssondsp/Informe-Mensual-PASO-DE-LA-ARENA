@@ -1,0 +1,22 @@
+#total-sky,#total-motion{display:none}
+@media screen {
+ body{isolation:isolate}
+ #total-sky{display:block;position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:-1;
+ background:radial-gradient(ellipse at 8% 32%,#05babb22,transparent 53%),linear-gradient(118deg,transparent 31%,#fff2 47%,transparent 59%);background-size:170% 140%;animation:satin 22s ease-in-out infinite alternate}
+ @keyframes satin{to{background-position:100% 90%}}
+ #total-motion{display:grid;place-items:center;position:fixed;right:10px;bottom:max(10px,env(safe-area-inset-bottom));z-index:3;width:36px;height:36px;padding:0;border:1px solid #ffffff88;border-radius:50%;color:white;background:#093e50e6;font:600 14px system-ui;box-shadow:0 2px 12px #00394a25}
+ #total-motion:focus-visible{outline:3px solid #20ced4;outline-offset:2px}
+ .presenting #total-motion,body:not(.flow) #total-sky{display:none}
+ .flow .stat.card,.flow.login .card{transition:box-shadow .3s,border-color .3s;animation:riseIn .46s ease-out}
+ .flow .stat.card:hover,.flow.login .card:focus-within{border-color:#39bac8;box-shadow:0 7px 24px #05788d2b}
+ .login .card{backdrop-filter:blur(5px);background-color:#062e3d44}
+ .flow #report progress{transform-origin:left;animation:growTotal .85s ease-out}
+ .flow #report svg polyline{animation:traceTotal 1.15s ease-in-out}
+ .flow #report :is(.ring,.donut) circle[stroke-dasharray]{animation:riseIn .85s ease-out}
+ .flow .stat .number[data-tick]{position:relative;visibility:hidden}
+ .flow .stat .number[data-tick]::after{content:attr(data-tick);visibility:visible;position:absolute;inset:0;white-space:nowrap}
+ @keyframes riseIn{from{opacity:.35;transform:translateY(5px)}}
+ @keyframes growTotal{from{transform:scaleX(0)}}
+ @keyframes traceTotal{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
+}
+@media(prefers-reduced-motion:reduce){#total-motion,#total-sky{display:none}}
