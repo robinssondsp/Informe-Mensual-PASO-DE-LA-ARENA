@@ -1,6 +1,7 @@
 import base64, re, logging
 from fastapi.responses import Response
 from fastapi.exceptions import RequestValidationError
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from zeta import ReportError
 import os, json, sqlite3, secrets, hmac, hashlib, time, calendar
 from collections import defaultdict
@@ -44,6 +45,9 @@ class PrivateAccessLog(logging.Filter):
         return True
 
 logging.getLogger('uvicorn.access').addFilter(PrivateAccessLog())
+# Parser warnings can include fragments of submitted form data.
+logging.getLogger('python_multipart.multipart').setLevel(logging.CRITICAL)
+logging.getLogger('multipart.multipart').setLevel(logging.CRITICAL)
 if len(key)<32: raise RuntimeError('Revisar SECRET_KEY y DATABASE_URL')
 zone=ZoneInfo('America/Montevideo')
 def today():return datetime.now(zone).date()
@@ -98,10 +102,35 @@ edge_only=os.getenv('TOTAL_EDGE_ONLY','0')=='1'
 if (edge_key or edge_only) and (len(edge_key)<32 or not re.fullmatch(rb'[A-Za-z0-9_-]+',edge_key)):
     raise RuntimeError('Revisar TOTAL_EDGE_KEY')
 
+def body_limit(path):
+    return {'/login':16384, '/logout':4096, '/calendar':262144,
+            '/photos':2*1024**2, '/sellers':11*1024**2,
+            '/comparison':21*1024**2, '/annual':21*1024**2}.get(path,42*1024**2)
+
+class BodyLimit:
+    """Count actual bytes even when the proxy streams the request."""
+    def __init__(self,app):
+        self.app=app
+
+    async def __call__(self,scope,receive,send):
+        if scope['type']!='http' or scope['method']!='POST':
+            return await self.app(scope,receive,send)
+        remaining=body_limit(scope['path'])
+        async def limited():
+            nonlocal remaining
+            message=await receive()
+            remaining-=len(message.get('body',b''))
+            if remaining<0:
+                raise HTTPException(413,'Solicitud demasiado grande.')
+            return message
+        await self.app(scope,limited,send)
+
+app.add_middleware(BodyLimit)
+
 @app.middleware('http')
 async def headers(req,call):
     res=None
-    verified=bool(edge_key) and hmac.compare_digest(edge_key,req.headers.get("x-total-edge","").encode())
+    verified=bool(edge_key) and len(req.headers.getlist("x-total-edge"))==1 and hmac.compare_digest(edge_key,req.headers.get("x-total-edge","").encode())
     req.state.edge_verified=verified
     if edge_only and not verified and req.url.path!="/health":
         res=JSONResponse({"detail":"Usá el acceso de Cloudflare."},403)
@@ -110,7 +139,9 @@ async def headers(req,call):
     if req.method=='POST':
         origin=req.headers.get('origin')
         expected=os.getenv('APP_ORIGIN',str(req.base_url).rstrip('/'))
-        if req.headers.get('sec-fetch-site','same-origin')!='same-origin' or req.headers.get('x-total')!='1' or (origin and origin!=expected):
+        if any(len(req.headers.getlist(k))>1 for k in ('origin','sec-fetch-site','x-total','content-length','content-type')):
+            res=JSONResponse({'detail':'Solicitud inválida.'},400)
+        elif req.headers.get('sec-fetch-site','same-origin')!='same-origin' or req.headers.get('x-total')!='1' or (origin is not None and origin!=expected) or (not origin and req.headers.get('sec-fetch-site')!='same-origin'):
             res=JSONResponse({'detail':'Origen no permitido.'},403)
         else:
             try:
@@ -119,8 +150,8 @@ async def headers(req,call):
             except ValueError:
                 res=JSONResponse({'detail':'Longitud inválida.'},400)
             else:
-                if length>42*1024**2:
-                    res=JSONResponse({'detail':'Máximo 10 MB por archivo.'},413)
+                if length>body_limit(req.url.path):
+                    res=JSONResponse({'detail':'Solicitud demasiado grande.'},413)
     if res is None:
         try:
             res=await call(req)
@@ -132,11 +163,13 @@ async def headers(req,call):
             res=JSONResponse({'detail':'No se pudo completar la operación.'},500)
     if req.url.path in ('/login','/upload','/logout','/validate-upload','/calendar','/comparison','/sellers','/photos','/annual'):
         auth_log.info('security route=%s edge=%s status=%d',req.url.path,verified,res.status_code)
-    res.headers.update({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; object-src 'none'; frame-src 'none'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
-    res.headers['Permissions-Policy']='geolocation=(), microphone=(), payment=()'
+    res.headers.update({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; script-src 'self'; script-src-attr 'none'; object-src 'none'; frame-src 'none'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
+    res.headers['Permissions-Policy']='geolocation=(), microphone=(), payment=(), usb=(), display-capture=()'
     res.headers['Cross-Origin-Resource-Policy']='same-origin'
     res.headers['Cross-Origin-Opener-Policy']='same-origin'
     res.headers['X-Robots-Tag']='noindex, nofollow, noarchive'
+    if req.url.path=='/logout' and res.status_code==303:
+        res.headers['Clear-Site-Data']='"cache"'
     if prod:res.headers['Strict-Transport-Security']='max-age=31536000'
     return res
 
@@ -161,6 +194,13 @@ async def validation_error(req,exc):
     if req.url.path=='/login':
         return JSONResponse({'detail':'Revisá los campos de ingreso.'},422)
     return JSONResponse({'detail':'Revisá los campos y el formato de la solicitud.'},422)
+
+@app.exception_handler(StarletteHTTPException)
+async def safe_http_error(req,exc):
+    # Multipart parser messages can include client-supplied field names.
+    if exc.status_code==400:
+        return JSONResponse({'detail':'Solicitud inválida.'},400)
+    return JSONResponse({'detail':exc.detail},exc.status_code,headers=exc.headers)
 
 @app.post('/login')
 def login(req:Request,user:str=Form(),password:str=Form(),otp:str=Form(default='')):
