@@ -26,7 +26,7 @@ const pct=x=>(x*100).toLocaleString('es-UY',{minimumFractionDigits:2,maximumFrac
 const change=x=>(x>0?'+':'')+pct(x)
 const month=m=>new Date(m+'-01T12:00:00').toLocaleDateString('es-UY',{month:'long',year:'numeric'})
 const date=d=>d.split('-').reverse().join('/')
-const safe=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+const safe=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;')
 let rows=[],today='',catalog={}
 const checkFilesOnly=!login && new URLSearchParams(location.search).get('validar')==='1'
 if(checkFilesOnly) form.querySelector('button:not([type])').textContent='Validar sin guardar'
