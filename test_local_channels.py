@@ -34,9 +34,34 @@ class LocalChannelsTest(unittest.TestCase):
         record = {"sellers": rows, "sales": 21100}
         self.assertEqual(local_channels(record), {
             "channels": {"counter": 9000, "ml": 2000, "dist": 3000,
-                         "official": 4000, "other": 3100}, "total": 18000})
+                         "official": 4000, "other": 3100}, "total": 21100, "selectedTotal": 18000})
         self.assertIsNone(local_channels(dict(record, sales=21101)))
         self.assertEqual(record["sales"], 21100)
+
+    def test_all_imported_amounts_even_without_selected_channels(self):
+        rows = [
+            {"name": "Mercado Libre Garzón", "sales": 8400},
+            {"name": "Instagram", "sales": 200},
+            {"name": "Funcionarios", "sales": -350},
+            {"name": "Sin Vendedor", "sales": 150},
+        ]
+        result = local_channels({"sellers": rows, "sales": 8400})
+        self.assertEqual(result["total"], 8400)
+        self.assertEqual(result["selectedTotal"], 0)
+        self.assertEqual(result["channels"]["other"], 8400)
+
+    def test_sample_full_report(self):
+        rows = [{"name": name, "sales": amount} for name, amount in [
+            ("Vendedor A", 43407271), ("Vendedor B", 41515777),
+            ("Mercado Libre Paso de la Arena", 72236000),
+            ("Distribución", 37584161), ("Importadores Tienda Oficial", 1168624),
+            ("Funcionarios", 354400),
+        ]]
+        record = {"sellers": rows, "sales": 196266233}
+        result = local_channels(record)
+        self.assertEqual(result["total"], 196266233)
+        self.assertEqual(result["selectedTotal"], 195911833)
+        self.assertEqual(result["total"] - result["selectedTotal"], 354400)
 
     def test_missing_and_zero(self):
         self.assertIsNone(local_channels({"sales": 0}))

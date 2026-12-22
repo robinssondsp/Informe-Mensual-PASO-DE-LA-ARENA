@@ -29,7 +29,7 @@ class Test(unittest.TestCase):
  def test_flow(self):
     with TestClient(app.app) as c:
         self.assertEqual(c.get('/api').status_code,401)
-        c.headers.update({'X-Total':'1'})
+        c.headers.update({'X-Total':'1','Origin':'http://testserver'})
         self.assertEqual(c.post('/login',data=dict(user='Vendedor',password='incorrecta')).status_code,401)
         self.assertEqual(c.post('/login',data=dict(user='Vendedor',password='clave-de-prueba')).status_code,200)
         data=dict(month='2025-02',goal='1000',previousGoal='950',version='0')
@@ -75,7 +75,7 @@ class Test(unittest.TestCase):
     otp=totp(secret,now//30)
     with tempfile.TemporaryDirectory() as td,patch.dict(os.environ,{'DB_FILE':td+'/auth.db'}),patch.object(app,'security',Security(app.db,app.key,app.encoded,secret)),patch('app.time.time',return_value=now):
         with TestClient(app.app) as c:
-            c.headers.update({'X-Total':'1'})
+            c.headers.update({'X-Total':'1','Origin':'http://testserver'})
             data=dict(user='Vendedor',password='clave-de-prueba')
             self.assertEqual(c.post('/login',data=data,follow_redirects=False).status_code,401)
             self.assertEqual(c.post('/login',data=dict(data,otp='xxxxxx'),follow_redirects=False).status_code,401)
@@ -100,7 +100,7 @@ class Test(unittest.TestCase):
             self.assertEqual(c.get('/api').status_code,401)
             data=dict(user='Vendedor',password='clave-de-prueba')
             self.assertEqual(c.post('/login',data=data).status_code,403)
-            c.headers.update({'X-Total':'1'})
+            c.headers.update({'X-Total':'1','Origin':'http://testserver'})
             blocked=c.post('/login',data=data,headers={'Origin':'https://other.invalid'})
             self.assertEqual(blocked.status_code,403)
             self.assertEqual(blocked.headers['X-Frame-Options'],'DENY')
@@ -127,7 +127,7 @@ class Test(unittest.TestCase):
             for _ in range(2):
                 with TestClient(app.app) as c:
                     self.assertEqual(c.get('/photos/1').status_code,401)
-                    c.headers.update({'X-Total':'1'})
+                    c.headers.update({'X-Total':'1','Origin':'http://testserver'})
                     c.post('/login',data=dict(user='Vendedor',password='clave-de-prueba'))
                     data=c.get('/api').json()
                     self.assertEqual(data['rows'],[])
@@ -152,7 +152,7 @@ class Test(unittest.TestCase):
         return ('daily.xlsx',b.getvalue())
     with tempfile.TemporaryDirectory() as td,patch.dict(os.environ,{'DB_FILE':td+'/metrics.db'}):
         with TestClient(app.app) as c:
-            c.headers.update({'X-Total':'1'})
+            c.headers.update({'X-Total':'1','Origin':'http://testserver'})
             c.post('/login',data=dict(user='Vendedor',password='clave-de-prueba'))
             form=dict(month='2025-02',goal='1000',previousGoal='950',version='0',days='6',counter='on')
             payload=dict(files(7),daily=daily(2,7,123),priorDaily=daily(1,31))
@@ -208,13 +208,18 @@ class Test(unittest.TestCase):
     self.assertEqual(sellers[4]['items'],'2')
     self.assertEqual(sellers[6]['sales'],0)
     self.assertEqual(sum(row['sales'] for row in sellers),cents)
+    report=app.with_comparisons([dict(id=1,cut='2025-02-07',goal=10000,sales=cents,sellers=sellers,top=[])])[0]
+    self.assertEqual(report['sales'],6000)
+    self.assertEqual(report['localChannels']['total'],6000)
+    self.assertEqual(report['localChannels']['selectedTotal'],5000)
+    self.assertEqual(report['localChannels']['channels']['other'],1000)
 
  def test_attach_historical_sellers(self):
     from unittest.mock import patch
     import json
     with tempfile.TemporaryDirectory() as td,patch.dict(os.environ,{'DB_FILE':td+'/history.db'}):
         with TestClient(app.app) as c:
-            c.headers.update({'X-Total':'1'})
+            c.headers.update({'X-Total':'1','Origin':'http://testserver'})
             c.post('/login',data=dict(user='Vendedor',password='clave-de-prueba'))
             data=dict(month='2025-02',cut='2025-02-07',goal=100000,sales=60090,top=[])
             with app.db() as q:
@@ -259,7 +264,7 @@ class Test(unittest.TestCase):
     import json
     with tempfile.TemporaryDirectory() as td,patch.dict(os.environ,{'DB_FILE':td+'/cal.db'}):
         with TestClient(app.app) as c:
-            c.headers.update({'X-Total':'1'})
+            c.headers.update({'X-Total':'1','Origin':'http://testserver'})
             def save(changes,version=0):
                 return c.post('/calendar',data={'month':'2026-12','version':version,'changes':json.dumps(changes)})
             self.assertEqual(save({}).status_code,401)
@@ -281,7 +286,7 @@ class Test(unittest.TestCase):
     from unittest.mock import patch
     with tempfile.TemporaryDirectory() as td,patch.dict(os.environ,{'DB_FILE':td+'/both.db'}):
         with TestClient(app.app) as c:
-            c.headers.update({'X-Total':'1'})
+            c.headers.update({'X-Total':'1','Origin':'http://testserver'})
             c.post('/login',data=dict(user='Vendedor',password='clave-de-prueba'))
             x=c.post('/upload',files=files(7),data=dict(month='2025-02',goal='1000',previousGoal='950',version='0')).json()
             data=c.get('/api').json()['rows']
@@ -298,7 +303,7 @@ class Test(unittest.TestCase):
     with tempfile.TemporaryDirectory() as td,patch.dict(os.environ,{'DB_FILE':td+'/year.db'}):
         with TestClient(app.app) as c:
             self.assertEqual(c.get('/annual?year=2025').status_code,401)
-            c.headers.update({'X-Total':'1'})
+            c.headers.update({'X-Total':'1','Origin':'http://testserver'})
             c.post('/login',data=dict(user='Vendedor',password='clave-de-prueba'))
             def report(m,d):
                 return {key:(key+'.xlsx',book(m,d,key=='items')) for key in ('sales','items')}
