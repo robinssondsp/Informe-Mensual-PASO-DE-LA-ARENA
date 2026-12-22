@@ -41,4 +41,7 @@ def local_channels(record):
         result[classify_name(row.get("name"))] += row["sales"]
     if sum(result.values()) != total:
         return None
-    return dict(channels=result, total=sum(result[k] for k in LOCAL_KEYS))
+    # The report total includes every reconciled seller, even when their
+    # channel is not part of the compact breakdown.
+    return dict(channels=result, total=total,
+                selectedTotal=sum(result[k] for k in LOCAL_KEYS))

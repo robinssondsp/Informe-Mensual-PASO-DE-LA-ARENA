@@ -323,7 +323,9 @@ function localSalesCard(x){
  const data=x?.localChannels
  const parts=[['counter','Mostrador'],['ml','Mercado Libre Paso de la Arena'],['dist','Distribución'],['official','Importadores · Tienda oficial']]
  const entries=parts.map(([key,label])=>'<div><span>'+label+'</span><strong>'+(data?money(data.channels[key]):'—')+'</strong></div>').join('')
- return '<article class="card local-sales"><div class="tag">'+icon('sales')+'FACTURACIÓN POR CANALES SELECCIONADOS</div><div class="local-sales-total">'+(data?money(data.total):'—')+'</div><small>'+(data?'Acumulado con IVA · Cuatro canales · UYU':'Falta un desglose de vendedores conciliado con Zeta')+'</small><div class="local-sales-parts">'+entries+'</div></article>'
+ const total=x?.sales
+ const detail=data?'Desglose de cuatro canales seleccionados (subtotal '+money(data.selectedTotal??parts.reduce((sum,[key])=>sum+data.channels[key],0))+')':'Falta un desglose de vendedores conciliado con Zeta'
+ return '<article class="card local-sales"><div class="tag">'+icon('sales')+'FACTURACIÓN TOTAL POR VENDEDORES Y CANALES</div><div class="local-sales-total">'+(total!=null?money(total):'—')+'</div><small>Incluye todos los vendedores y canales del informe Zeta · Con IVA · UYU</small><div class="local-sales-parts">'+entries+'</div><small>'+detail+'</small></article>'
 }
 function render(id){
  const x=rows.find(v=>v.id==id), p=rows.find(v=>v.id===x?.parent)
