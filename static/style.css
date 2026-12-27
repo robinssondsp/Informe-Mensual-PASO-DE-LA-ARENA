@@ -535,3 +535,22 @@ header nav{height:auto;min-height:86px;padding:8px 0;flex-wrap:wrap}
   background-image:linear-gradient(90deg,#022431f2,#032f43b8 61%,#031b2a45),var(--channel-photo);
  }
 }
+
+/* Mercado Libre · el logotipo ocupa la franja superior, sin cubrir el importe. */
+#report .local-sales-parts>div:nth-child(2){
+ background:#ffe700 url('/static/mercado-libre.webp') right 5px top 3px / 105px auto no-repeat;
+ color:#242b58;
+ border-color:#c4ac19;
+ box-shadow:inset 0 2px 1px #ffffffaa,inset 0 -3px 4px #8b69002e,0 2px 4px #123c4a30;
+}
+#report .local-sales-parts>div:nth-child(2) span{padding-right:100px;min-height:19px}
+@media(max-width:959px){
+ #report .local-sales-parts>div:nth-child(2){
+  background-position:left 6px top 4px;
+  background-size:min(108px,90%) auto;
+  padding-top:34px
+ }
+ #report .local-sales-parts>div:nth-child(2) span{
+  position:absolute;width:1px;height:1px;min-height:0;padding:0;overflow:hidden;clip-path:inset(50%)
+ }
+}
