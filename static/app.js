@@ -136,9 +136,9 @@ function metrics(x,p){
   return [i+1,Math.round(x.goal*workTime(d,i+1===day?cutClock(x):null).elapsed)]
  })
  const achieved=target>0?x.sales/target:null
- const todaySales=x.daily?.[day-1]??(day===1?x.sales:x.priorClose!=null?x.sales-x.priorClose:null)
- const shiftTarget=x.goal*work.shift/work.total
- const dailyRate=todaySales!=null&&shiftTarget>0?todaySales/shiftTarget:null
+ // Importes en centésimos y tiempo en minutos, sin redondear las horas parciales.
+ const hourlySales=work.used>0?x.sales*60/work.used:null
+ const hourlyGoal=x.goal>0&&work.total>0?x.goal*60/work.total:null
  function series(r,detail){
   if(!r)return []
   if(detail){
@@ -160,7 +160,7 @@ function metrics(x,p){
  const source=x.localChannels?.channels??x.channels
  const channels=Object.keys(names).map((key,i)=>({key,name:names[key],color:hues[i],value:source?.[key]})).filter(a=>a.value!=null)
  const valid=x.sales>0&&channels.every(a=>a.value>=0)&&channels.reduce((total,a)=>total+a.value,0)===x.sales
- return {days,day,length,avg:days?money(x.sales/days):'—',elapsed:work.elapsed,work,target,achieved,shiftTarget,todaySales,dailyRate,ratio:x.goal?x.sales/x.goal:null,
+ return {days,day,length,avg:days?money(x.sales/days):'—',elapsed:work.elapsed,work,target,achieved,hourlySales,hourlyGoal,ratio:x.goal?x.sales/x.goal:null,
   prior,diff,variation:prior>0?change(diff/prior):'—',channels,valid,series:[prev,cur,goalLine],gap:x.goal?x.sales-Math.round(target):null,
   conflict}
 }
@@ -361,7 +361,8 @@ function render(id){
  (deduction?kpi('deducted','HORAS DESCONTADAS',hours(deduction.minutes),
  '<strong>'+pct(deduction.share)+' del mes habitual</strong><br>'+hours(deduction.regular)+' habituales → '+hours(deduction.adjusted)+' ajustadas'):'')+
  kpi('goal','CUMPLIMIENTO AL CORTE',a.achieved!=null?pct(a.achieved):null,has?(a.target>0?'Facturado '+money(x.sales)+' sobre '+money(a.target)+' de meta proporcional':'Aún no transcurrieron horas de apertura'):'Ventas sobre la meta proporcional a las horas transcurridas')+
- kpi('sales','VENTAS DEL DÍA',a.dailyRate!=null?pct(a.dailyRate):null,has?(a.work.shift?(a.todaySales!=null?money(a.todaySales)+' de '+money(a.shiftTarget)+' para la jornada'+(a.work.worked>0&&a.work.worked<a.work.shift?' · '+pct(a.todaySales/(x.goal*a.work.worked/a.work.total))+' de la meta hasta esta hora':''):'Meta del día '+money(a.shiftTarget)+' · Falta el detalle diario'):'Día sin apertura programada'):a.todaySales!=null?money(a.todaySales):'Ventas del día sobre la meta de la jornada')+
+ kpi('sales','FACTURACIÓN POR HORA OPERATIVA',a.hourlySales!=null?money(a.hourlySales):null,
+  x?(a.hourlyGoal!=null?'Meta por hora '+money(a.hourlyGoal):'Sin meta mensual')+'<br>'+(a.work.used?hours(a.work.used)+' de apertura acumuladas':'Aún no transcurrieron horas de apertura'):'Facturación con IVA por hora de apertura')+
  kpi('chart','PROMEDIO POR DÍA OPERATIVO',a.avg,x?a.days+' días · '+(x.days?'Cantidad informada':'Calendario de la tienda'):'Sin corte')+'</div>'+
  '<small class="schedule-note">Horario de Uruguay · Lun a vie 09:00–18:00 · Sáb 09:00–13:00 · Dom cerrado. '+(Object.keys(calendars[m]?.exceptions||{}).length?'Jornadas especiales del mes · '+Object.keys(calendars[m].exceptions).length:'')+'</small></section>'+
  '<section class="slide">'+comparisonCard(x,a)+'<div class="duo sales-diff">'+

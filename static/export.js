@@ -169,7 +169,7 @@ async function exportReport(x,p,scale,page=null){
  const timing=[
   ['now','MES TRANSCURRIDO',pct(a.elapsed),hours(a.work.used)+' de '+hours(a.work.total)],
   ['goal','CUMPLIMIENTO AL CORTE',a.achieved==null?'—':pct(a.achieved),has?'Meta '+money(a.target):'Sin meta'],
-  ['sales','VENTAS DEL DÍA',a.dailyRate==null?'—':pct(a.dailyRate),!a.work.shift?'Sin apertura':a.todaySales==null?'Sin detalle diario':has?'Meta '+money(a.shiftTarget):money(a.todaySales)],
+  ['sales','FACTURACIÓN / HORA',a.hourlySales==null?'—':money(a.hourlySales),a.hourlyGoal!=null?'Meta/h '+money(a.hourlyGoal):a.work.used?'Sin meta mensual':'Sin horas al corte'],
   ['chart','PROMEDIO DIARIO',a.avg,a.days+(x.days?' días informados':' días operativos')]
  ]
  const deduction=deductedHours(x.month)
