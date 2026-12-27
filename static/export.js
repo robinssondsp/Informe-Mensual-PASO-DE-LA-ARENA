@@ -139,7 +139,7 @@ async function exportReport(x,p,scale,page=null){
   box(78,382,922*fraction,15,glow,7)
  }
  const tones={
-  sky:['#d0f2fa','#90cfdf'],mint:['#d2f5ef','#86cfc5'],blue:['#e1edf7','#adc6df'],
+  cobalt:['#315a96','#142b58'],sky:['#d0f2fa','#90cfdf'],mint:['#d2f5ef','#86cfc5'],blue:['#e1edf7','#adc6df'],
   petrol:['#10777b','#00414e'],slate:['#486783','#243d58'],indigo:['#e7e7fa','#b7c1e1'],
   positive:['#d9f5e9','#a6dfcc'],negative:['#fbecef','#eac3cc']
  }
@@ -172,13 +172,26 @@ async function exportReport(x,p,scale,page=null){
   ['sales','VENTAS DEL DÍA',a.dailyRate==null?'—':pct(a.dailyRate),!a.work.shift?'Sin apertura':a.todaySales==null?'Sin detalle diario':has?'Meta '+money(a.shiftTarget):money(a.todaySales)],
   ['chart','PROMEDIO DIARIO',a.avg,a.days+(x.days?' días informados':' días operativos')]
  ]
+ const deduction=deductedHours(x.month)
+ if(deduction)timing.splice(1,0,['deducted','HORAS DESCONTADAS',hours(deduction.minutes),
+   hours(deduction.regular)+' → '+hours(deduction.adjusted)+' · '+pct(deduction.share)])
+ const colors={now:'sky',deducted:'cobalt',goal:'petrol',sales:'mint',chart:'slate'}
+ const stepWidth=997/timing.length
  timing.forEach(([key,title,value,note],i)=>{
-  const left=60+i*247
-  const dark=i===1||i===3,fg=dark?white:ink
-  tint(left-14,523,242,91,['sky','petrol','mint','slate'][i])
-  mark(key,left,533,20,fg);label(title,left+26,549,16,fg,700,192)
-  label(value,left,579,26,fg,700,216)
-  label(note,left,602,17,fg,500,216)
+  const l=44+i*stepWidth,w=stepWidth-5,left=l+10
+  const fg=['goal','chart','deducted'].includes(key)?white:ink
+  tint(l,523,w,91,colors[key])
+  if(key==='deducted'){
+   c.save();c.beginPath();c.roundRect(l,523,w,91,16);c.clip()
+   for(let n=l-94;n<l+w;n+=7){
+    c.beginPath();c.moveTo(n,614);c.lineTo(n+91,523);c.strokeStyle='#ffffff0b';c.lineWidth=2;c.stroke()
+   }
+   box(l+11,524,w-22,2,'#9ae6fc',1)
+   c.restore()
+  }
+  mark(key,left,533,19,fg);label(title,left+23,549,deduction?14:16,fg,700,w-42)
+  label(value,left,579,26,fg,700,w-20)
+  label(note,left,602,deduction?15:17,fg,500,w-20)
  })
  const salesLines=sellerList(x.sellers)
  const activity=salesLines.filter(r=>r.sales||Number(r.items)||Number(r.receipts))

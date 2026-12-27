@@ -10,6 +10,7 @@ const symbols={
  past:'M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l4 2',
  now:'M3 5h18v16H3zM7 3v5m10-5v5M3 10h18M8 15l3 3 5-5',
  chart:'M3 20V12h4v8zM10 20V4h4v16zM17 20V8h4v12z',
+ deducted:'M20.8 13A9.5 9.5 0 1 0 13 21.3M11.5 6v6l3 2M15 19h7',
  box:'M12 2l10 5v10l-10 5-10-5V7zM2 7l10 5 10-5M12 12v10M7 5l10 5v4',
  pie:'M10 3a9 9 0 1 0 11 11H10zM14 2v8h8a9 9 0 0 0-8-8z'
 }
@@ -88,6 +89,15 @@ function workTime(cut,clock,exceptions=calendars[cut.slice(0,7)]?.exceptions){
   if(i===day){shift=minutes;worked=part}
  }
  return {total,used,days,shift,worked,elapsed:total?used/total:0}
+}
+// Se compara el mismo mes completo, incluso si el corte es anterior a un feriado.
+function deductedHours(m){
+ const calendar=calendars[m]
+ if(!Object.values(calendar?.kinds||{}).some(kind=>['holiday','agreement','half'].includes(kind)))return null
+ const regular=workTime(m+'-01',null,{}).total
+ const adjusted=workTime(m+'-01').total
+ const minutes=Math.max(0,regular-adjusted)
+ return {regular,adjusted,minutes,share:minutes/regular}
 }
 function cutClock(r){
  if(!r)return null
@@ -331,7 +341,7 @@ function localSalesCard(x){
 function render(id){
  const x=rows.find(v=>v.id==id), p=rows.find(v=>v.id===x?.parent)
  const m=x?.month||today.slice(0,7), prev=p?.month||previousMonth(m)
- const a=metrics(x,p)
+ const a=metrics(x,p),deduction=deductedHours(m)
  
  const scale=Math.max(Number(p?.top[0]?.qty||0),Number(x?.top[0]?.qty||0))||1
  const has=!!x?.goal,both=has&&!!p?.goal,adj=has?x.goal/x.initial-1:null,ratio=has?x.sales/x.goal:null,delta=has?x.goal-x.sales:null
@@ -346,8 +356,10 @@ function render(id){
  localSalesCard(x)+'<div class="balance">'+
  kpi('goal','META PROPORCIONAL AL CORTE',has?money(a.target):null,'Según las horas de apertura transcurridas')+
  kpi(trend(a.gap),'DIFERENCIA FRENTE A LA META AL CORTE',has?(a.gap>0?'+':'')+money(a.gap):null,'Facturación menos meta proporcional')+'</div>'+
- '<div class="duo pace">'+
+ '<div class="duo pace'+(deduction?' with-deduction':'')+'">'+
  kpi('now','MES TRANSCURRIDO',x?pct(a.elapsed):null,x?hours(a.work.used)+' de '+hours(a.work.total)+' de apertura al corte<progress aria-label="Horas de apertura transcurridas" max="1" value="'+a.elapsed+'"></progress><span id="live-work" data-cut="'+x.cut+'" data-used="'+a.work.used+'"></span>':'Horas de apertura al corte')+
+ (deduction?kpi('deducted','HORAS DESCONTADAS',hours(deduction.minutes),
+ '<strong>'+pct(deduction.share)+' del mes habitual</strong><br>'+hours(deduction.regular)+' habituales → '+hours(deduction.adjusted)+' ajustadas'):'')+
  kpi('goal','CUMPLIMIENTO AL CORTE',a.achieved!=null?pct(a.achieved):null,has?(a.target>0?'Facturado '+money(x.sales)+' sobre '+money(a.target)+' de meta proporcional':'Aún no transcurrieron horas de apertura'):'Ventas sobre la meta proporcional a las horas transcurridas')+
  kpi('sales','VENTAS DEL DÍA',a.dailyRate!=null?pct(a.dailyRate):null,has?(a.work.shift?(a.todaySales!=null?money(a.todaySales)+' de '+money(a.shiftTarget)+' para la jornada'+(a.work.worked>0&&a.work.worked<a.work.shift?' · '+pct(a.todaySales/(x.goal*a.work.worked/a.work.total))+' de la meta hasta esta hora':''):'Meta del día '+money(a.shiftTarget)+' · Falta el detalle diario'):'Día sin apertura programada'):a.todaySales!=null?money(a.todaySales):'Ventas del día sobre la meta de la jornada')+
  kpi('chart','PROMEDIO POR DÍA OPERATIVO',a.avg,x?a.days+' días · '+(x.days?'Cantidad informada':'Calendario de la tienda'):'Sin corte')+'</div>'+

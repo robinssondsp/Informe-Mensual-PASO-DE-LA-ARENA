@@ -478,3 +478,30 @@ header nav{height:auto;min-height:86px;padding:8px 0;flex-wrap:wrap}
 #calendar-dialog button:disabled{opacity:.55}
 #calendar-dialog .line{gap:8px}
 @media(max-width:450px){#calendar-dialog button{font-size:13px;padding:10px 6px}#cal-grid{gap:4px}}
+
+/* Horas descontadas · metal azul con estrías finas y borde iluminado */
+#report .pace .stat.deducted{
+ --teal:#f1fcff;--muted:#ebf6ff;color:white;
+ background:
+  repeating-linear-gradient(135deg,#ffffff09 0 1px,#0213320a 1px 3px,transparent 3px 6px),
+  linear-gradient(115deg,transparent 20%,#99d8ff1c 38%,transparent 50%),
+  linear-gradient(165deg,#315a96,#223f75 52%,#142b58);
+ border:1px solid #163259;
+ box-shadow:inset 0 2px 1px #a2ecff,inset 1px 0 1px #b0daff66,inset 0 -4px 6px #07173380,0 4px 8px #14294c38
+}
+#report .deducted .number{font-size:clamp(27px,2.4vw,34px);text-shadow:0 2px 2px #0b1f41}
+#report .deducted .symbol{background:#0f285d99;color:#aff9ff;box-shadow:inset 0 1px 3px #07183180,0 1px 1px #ffffff38}
+#report .deducted small strong{color:#acf5ff}
+@media(min-width:960px){
+ .pace.with-deduction{grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+ #report .pace.with-deduction .stat{padding:16px 12px}
+ .pace.with-deduction .tag{min-height:38px;letter-spacing:.4px;line-height:1.4;overflow-wrap:anywhere}
+ .pace.with-deduction .stat:not(.deducted) .number{font-size:clamp(18px,1.75vw,23px)}
+}
+@media(min-width:761px) and (max-width:959px){
+ .pace.with-deduction .chart{grid-column:1/-1}
+}
+@media print{
+ #report .pace .stat.deducted{box-shadow:none}
+ .pace.with-deduction .chart{grid-column:1/-1}
+}
