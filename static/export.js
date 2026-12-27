@@ -1,10 +1,25 @@
 async function exportReport(x,p,scale,page=null){
  if(!x)return
  const totalLogo=$('#total-logo'),branchLogo=$('#branch-logo')
+ const cards=[
+  ['counter','Mostrador','mostrador-pda',.17],
+  ['ml','Mercado Libre','mercado-libre',0],
+  ['dist','Distribución','distribucion-pda',.5],
+  ['official','Tienda oficial','tienda-oficial',.19]
+ ]
+ const channels=x.localChannels?.channels
+ const showChannels=page==null&&cards.every(([key])=>Number.isSafeInteger(channels?.[key]))
+ const backgrounds=new Map()
  const pictures=new Map(),button=$('#download')
  button.disabled=true;$('#error').textContent=''
  try{
   await Promise.all([totalLogo.decode(),branchLogo.decode()])
+  if(showChannels)await Promise.all(cards.map(async ([key,,file])=>{
+   const img=new Image()
+   img.src='/static/'+file+'.webp'
+   await img.decode()
+   backgrounds.set(key,img)
+  }))
   const ids=page!=null?[]:new Set([...(p?.top||[]),...x.top].map(v=>photoId(v.code)).filter(Boolean))
   await Promise.all([...ids].map(async id=>{
    const img=new Image();img.src='/photos/'+id;await img.decode();pictures.set(id,img)
@@ -193,16 +208,13 @@ async function exportReport(x,p,scale,page=null){
   label(value,left,579,26,fg,700,w-20)
   label(note,left,602,deduction?15:17,fg,500,w-20)
  })
- const salesLines=sellerList(x.sellers)
- const activity=salesLines.filter(r=>r.sales||Number(r.items)||Number(r.receipts))
- const hasRows=activity.length>0
  if(ref){
-  if(hasRows){
-   tint(44,628,992,110,'sky')
-   label('Avance al mismo día',70,666,26)
-   label(points(pctOf(x)-pctOf(ref)),1008,666,26,teal,700,225,'right')
-   label(date(ref.cut)+' '+timeLabel(ref)+' · '+pct(pctOf(ref))+'   /   '+date(x.cut)+' · '+pct(pctOf(x)),70,710,22,gray,600,492)
-   label('Diferencia   '+(a.diff>0?'+':'')+money(a.diff)+'   /   '+a.variation,1008,710,22,ink,700,418,'right')
+  if(showChannels){
+   tint(44,628,992,88,'sky')
+   label('Avance al mismo día',70,661,26)
+   label(points(pctOf(x)-pctOf(ref)),1008,661,26,teal,700,225,'right')
+   label(date(ref.cut)+' '+timeLabel(ref)+' · '+pct(pctOf(ref))+'   /   '+date(x.cut)+' · '+pct(pctOf(x)),70,696,22,gray,600,492)
+   label('Diferencia   '+(a.diff>0?'+':'')+money(a.diff)+'   /   '+a.variation,1008,696,22,ink,700,418,'right')
   }else{
    tint(44,628,992,263,'sky')
    label('Avance al mismo día',72,674,30)
@@ -219,25 +231,40 @@ async function exportReport(x,p,scale,page=null){
    label((a.diff>0?'+':'')+money(a.diff)+'     /     '+a.variation,1004,866,28,teal,700,604,'right')
   }
  }
- if(hasRows){
-  const top=ref?750:628,limit=ref?8:14
+ if(showChannels){
+  const top=ref?728:628, y=top+(ref?47:63), h=878-y, w=233
+  const total=cards.reduce((sum,[key])=>sum+channels[key],0)
   steelCard(44,top,992,891-top)
-  const subset=activity.slice(0,limit)
-  if(activity.length>limit){
-   const more=activity.slice(limit-1)
-   subset[limit-1]={name:'Otras filas ('+more.length+')',sales:more.reduce((n,r)=>n+r.sales,0)}
-  }
-  label('Ventas por vendedor y canal',68,top+30,23)
-  label('Con movimiento  ·  UYU con IVA',1011,top+30,18,gray,500,400,'right')
-  const n=Math.ceil(subset.length/2)
-  const step=Math.min(ref?23:30,(891-top-45)/n)
-  subset.forEach((r,i)=>{
-   const l=68+(i<n?0:488),y=top+34+step*(i%n+1)
-   label(sellerName(r),l,y,ref?17:19,ink,500,298)
-   label(money(r.sales),l+453,y,ref?17:19,teal,700,149,'right')
+  mark('sales',64,top+(ref?10:16),26)
+  label('Total de los 4 canales',99,top+(ref?31:39),25,ink,700,365)
+  label('UYU con IVA',666,top+(ref?30:38),17,gray,600,145,'right')
+  label(money(total),1015,top+(ref?33:42),ref?30:35,teal,700,336,'right')
+  cards.forEach(([key,title,,position],i)=>{
+   const l=59+243*i, img=backgrounds.get(key),ml=key==='ml'
+   c.save()
+   c.beginPath();c.roundRect(l,y,w,h,14);c.clip()
+   if(ml){
+    box(l,y,w,h,'#ffe700',0)
+    const width=ref?146:216
+    c.drawImage(img,l+(w-width)/2,y+(ref?3:17),width,width*img.height/img.width)
+   }else{
+    const k=key==='official'?w/img.width:Math.max(w/img.width,h/img.height)
+    box(l,y,w,h,'#042637',0)
+    c.drawImage(img,l+(w-img.width*k)/2,y-Math.max(0,img.height*k-h)*position,img.width*k,img.height*k)
+    const shade=c.createLinearGradient(0,y,0,y+h)
+    shade.addColorStop(0,'#0023330a')
+    shade.addColorStop(ref ? .30 : .44,'#052c3b1c')
+    shade.addColorStop(1-47/h,'#042637e8')
+    shade.addColorStop(1,'#021e30')
+    box(l,y,w,h,shade,0)
+   }
+   const fg=ml?'#242b58':white
+   label(title,l+w/2,y+h-39,19,fg,600,w-16,'center')
+   label(money(channels[key]),l+w/2,y+h-10,26,fg,700,w-16,'center')
+   c.restore()
   })
  }
- const expand=!ref&&!hasRows
+ const expand=!ref&&!showChannels
  c.save()
  if(expand)c.translate(0,-277)
  ;[['Variación de la meta',both?change(x.goal/p.goal-1):'—',both?money(p.goal)+' → '+money(x.goal):'Sin comparación'],['Reajuste del mes',!has?'—':x.goal===x.initial?'Sin variación':change(x.goal/x.initial-1),has?'Inicial '+money(x.initial):'Sin meta']].forEach(([title,value,detail],i)=>{
