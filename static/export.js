@@ -73,6 +73,32 @@ async function exportReport(x,p,scale,page=null){
   c.fillStyle=color;c.beginPath();c.roundRect(l,t,w,h,r);c.fill()
  }
  // La textura se dibuja antes del texto para conservar los bordes de las cifras.
+ function relief(l,t,w,h,r,mode='metal'){
+  c.save()
+  c.beginPath();c.roundRect(l,t,w,h,r);c.clip()
+  if(mode!=='photo'){
+   const sheen=c.createLinearGradient(l,t,l+w*.8,t+w*.38)
+   ;[[0,'#00203914'],[.22,'#ffffff08'],[.39,'#ffffff2b'],[.44,'#ffffff12'],[.65,'#06203810'],[.85,'#ffffff17'],[1,'#051c3211']].forEach(([v,color])=>sheen.addColorStop(v,color))
+   c.fillStyle=sheen;c.fillRect(l,t,w,h)
+   // Vetas horizontales irregulares, estables entre exportaciones.
+   for(let i=0;i<h;i+=1.5){
+    c.fillStyle=i%3?'#ffffff16':'#081e340e'
+    c.fillRect(l,t+i,w,.7)
+   }
+   if(mode==='metal'){
+    c.save();c.transform(1,0,-.48,1,l+w,t)
+    for(const [x,b] of [[-13,3],[-23,6],[-44,16]]){
+     c.fillStyle='#ffffff1a';c.fillRect(x,0,b,h)
+     c.fillStyle='#001d3314';c.fillRect(x-1,0,1,h)
+    }
+    c.restore()
+   }
+  }
+  const edge=c.createLinearGradient(0,t,0,t+h)
+  ;[[0,'#ffffffda'],[.07,'#ffffff63'],[.48,'#ffffff21'],[.88,'#09213947'],[1,'#061a3494']].forEach(([v,color])=>edge.addColorStop(v,color))
+  c.strokeStyle=edge;c.lineWidth=4;c.stroke()
+  c.restore()
+ }
  function steelCard(l,t,w,h,highlight=false){
   const stops=[0,.19,.38,.59,.72,1]
   function finish(colors,dark){
@@ -93,7 +119,8 @@ async function exportReport(x,p,scale,page=null){
    c.restore()
   }
   c.restore();c.beginPath();c.roundRect(l,t,w,h,24)
-  c.strokeStyle='#a7c1cd';c.lineWidth=1;c.stroke()
+  relief(l,t,w,h,24,'steel')
+  c.strokeStyle='#97b1bf';c.lineWidth=1;c.stroke()
  }
  function label(text,l,y,size=24,color=ink,weight=600,width=960,align='left'){
   c.fillStyle=color;c.textAlign=align;c.font=weight+' '+size+'px Arial, sans-serif'
@@ -174,6 +201,7 @@ async function exportReport(x,p,scale,page=null){
  c.save();c.transform(1,0,-.43,1,0,0)
  for(const [l,w,shade] of [[694,9,'#63eeff60'],[711,2,'#aefaff9c'],[720,19,'#4ac5de49']])box(l,226,w,167,shade,0)
  c.restore();c.restore()
+ relief(44,226,992,167,24,'steel')
  const fraction=!has?0:Math.max(0,Math.min(1,pctOf(x)))
  c.save();c.lineWidth=14
  for(const [value,color] of [[1,'#426678'],[fraction,'#61fff0']]){
@@ -185,6 +213,7 @@ async function exportReport(x,p,scale,page=null){
  const navy=c.createLinearGradient(624,242,624,366)
  ;[[0,'#376b99'],[.32,'#204c79'],[.68,'#102e54'],[1,'#05152e']].forEach(([t,color])=>navy.addColorStop(t,color))
  box(624,242,394,124,navy,16)
+ relief(624,242,394,124,16)
  mark('sales',647,265,26,white);label('FACTURACIÓN CON IVA',684,286,21,'#ebf7ff',700,310)
  label(money(x.sales),645,340,41,white,700,356)
  box(78,382,922,15,'#537486',7)
@@ -194,7 +223,7 @@ async function exportReport(x,p,scale,page=null){
   box(78,382,922*fraction,15,glow,7)
  }
  const tones={
-  cobalt:['#315a96','#142b58'],sky:['#d0f2fa','#90cfdf'],mint:['#d2f5ef','#86cfc5'],blue:['#e1edf7','#adc6df'],
+  amber:['#fff0cb','#e3b76f'],cobalt:['#315a96','#142b58'],sky:['#d0f2fa','#90cfdf'],mint:['#d2f5ef','#86cfc5'],blue:['#e1edf7','#adc6df'],
   petrol:['#10777b','#00414e'],slate:['#486783','#243d58'],indigo:['#e7e7fa','#b7c1e1'],
   positive:['#d9f5e9','#a6dfcc'],negative:['#fbecef','#eac3cc']
  }
@@ -202,19 +231,17 @@ async function exportReport(x,p,scale,page=null){
   const g=c.createLinearGradient(l,t,l,h+t)
   g.addColorStop(0,tones[tone][0]);g.addColorStop(1,tones[tone][1])
   box(l,t,w,h,g,r)
-  c.save();c.beginPath();c.roundRect(l,t,w,h,r);c.clip()
-  c.fillStyle='#ffffff09'
-  for(let y=t;y<t+h;y+=4)c.fillRect(l,y,w,1)
-  c.restore()
+  relief(l,t,w,h,r)
  }
  if(has&&x.sales>=x.goal)tint(540,408,478,90,'mint')
- if(x.sales<x.goal)box(540,408,478,90,'#fbe6ba',15)
+ if(x.sales<x.goal)tint(540,408,478,90,'amber',15)
  const red=c.createLinearGradient(0,408,0,498)
  ;[[0,'#bf4049'],[.28,'#ae2939'],[.55,'#931d30'],[1,'#681024']].forEach(([t,color])=>red.addColorStop(t,color))
  box(62,408,462,90,red,15)
  c.save();c.beginPath();c.roundRect(62,408,462,90,15);c.clip()
  for(let j=408;j<498;j+=3)box(62,j,462,1,j%2?'#ffffff0d':'#3806171a',0)
  c.restore()
+ relief(62,408,462,90,15)
  mark('goal',78,414,30,white);label('Meta mensual',119,438,23,white)
  mark(has&&x.sales>=x.goal?'check':'gap',560,414)
  label(has&&x.sales>x.goal?'Sobre la meta':'Por alcanzar',600,438,23,gray)
@@ -295,12 +322,13 @@ async function exportReport(x,p,scale,page=null){
     box(l,y,w,h,'#042637',0)
     c.drawImage(img,l+(w-img.width*k)/2,y-Math.max(0,img.height*k-h)*position,img.width*k,img.height*k)
     const shade=c.createLinearGradient(0,y,0,y+h)
-    shade.addColorStop(0,'#0023330a')
-    shade.addColorStop(ref ? .30 : .44,'#052c3b1c')
-    shade.addColorStop(1-47/h,'#042637e8')
+    shade.addColorStop(0,'#00233300')
+    shade.addColorStop(1-70/h,'#052c3b00')
+    shade.addColorStop(1-49/h,'#042637da')
     shade.addColorStop(1,'#021e30')
     box(l,y,w,h,shade,0)
    }
+   relief(l,y,w,h,14,'photo')
    const fg=ml?'#242b58':white
    label(title,l+w/2,y+h-39,19,fg,600,w-16,'center')
    label(money(channels[key]),l+w/2,y+h-10,26,fg,700,w-16,'center')
