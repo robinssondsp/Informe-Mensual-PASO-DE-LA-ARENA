@@ -1,6 +1,6 @@
 async function exportReport(x,p,scale,page=null){
  if(!x)return
- const totalLogo=$('#total-logo'),branchLogo=$('#branch-logo')
+ let totalLogo,branchLogo
  const cards=[
   ['counter','Mostrador','mostrador-pda',.17],
   ['ml','Mercado Libre','mercado-libre',0],
@@ -12,20 +12,58 @@ async function exportReport(x,p,scale,page=null){
  const backgrounds=new Map()
  const pictures=new Map(),button=$('#download')
  button.disabled=true;$('#error').textContent=''
+ const missing=[]
+ // Reutilizar las imágenes ya visibles evita pedir otra vez las fotos privadas.
+ async function asset(src,name,existing){
+  const ready=img=>img&&(img.naturalWidth??img.width)>0&&(img.naturalHeight??img.height)>0&&img.complete!==false
+  if(ready(existing))return existing
+  let timer
+  const controller=new AbortController()
+  async function read(){
+   try{
+    const img=new Image()
+    img.src=src
+    await img.decode()
+    if(ready(img))return img
+   }catch{}
+   // Alternativa para navegadores que rechazan decode() o para fallos transitorios.
+   const res=await fetch(src,{cache:'reload',signal:controller.signal})
+   if(!res.ok||!res.headers.get('content-type')?.startsWith('image/'))return null
+   return createImageBitmap(await res.blob())
+  }
+  try{
+   const image=await Promise.race([read(),new Promise(resolve=>{
+    timer=setTimeout(()=>{controller.abort();resolve(null)},6500)
+   })])
+   if(ready(image))return image
+  }catch{}finally{clearTimeout(timer)}
+  if(ready(existing))return existing
+  missing.push(name)
+  return null
+ }
  try{
-  await Promise.all([totalLogo.decode(),branchLogo.decode()])
-  if(showChannels)await Promise.all(cards.map(async ([key,,file])=>{
-   const img=new Image()
-   img.src='/static/'+file+'.webp'
-   await img.decode()
-   backgrounds.set(key,img)
-  }))
-  const ids=page!=null?[]:new Set([...(p?.top||[]),...x.top].map(v=>photoId(v.code)).filter(Boolean))
-  await Promise.all([...ids].map(async id=>{
-   const img=new Image();img.src='/photos/'+id;await img.decode();pictures.set(id,img)
-  }))
- }catch{$('#error').textContent='No se pudieron cargar los logos o las fotos. Volvé a intentar.';return}
- finally{button.disabled=false}
+  const jobs=[
+   asset('/static/total-uruguay.webp','TOTAL',$('#total-logo')).then(img=>{totalLogo=img}),
+   asset('/static/24-grados.webp','24 Grados',$('#branch-logo')).then(img=>{branchLogo=img})
+  ]
+  if(showChannels)for(const [key,title,file] of cards){
+   jobs.push(asset('/static/'+file+'.webp',title,$('#png-'+key)).then(img=>backgrounds.set(key,img)))
+  }
+  if(page==null){
+   const products=new Map()
+   for(const item of [...(p?.top||[]),...(x.top||[])]){
+    const id=photoId(String(item.code||''))
+    if(id)products.set(id,item.code)
+   }
+   for(const [id,sku] of products){
+    const src='/photos/'+id
+    const existing=document.querySelector('#report img[src="'+src+'"]')
+    jobs.push(asset(src,sku,existing).then(img=>pictures.set(id,img)))
+   }
+  }
+  await Promise.all(jobs)
+  if(missing.length)$('#error').textContent='El PNG conserva los importes. Imágenes no disponibles · '+missing.join(', ')
+ }finally{button.disabled=false}
  const canvas=document.createElement('canvas')
  canvas.width=1080*scale;canvas.height=1920*scale
  const c=canvas.getContext('2d')
@@ -84,12 +122,14 @@ async function exportReport(x,p,scale,page=null){
  c.save()
  c.imageSmoothingQuality='high'
  c.beginPath();c.roundRect(52,15,174,87,10);c.clip()
- c.drawImage(totalLogo,0,125,447,223.5,52,15,174,87)
+ if(totalLogo)c.drawImage(totalLogo,0,125,447,223.5,52,15,174,87)
+ else label('TOTAL',139,72,40,white,700,164,'center')
  c.restore()
  box(247,28,2,60,'#99e3ee',0)
  c.save()
  c.beginPath();c.roundRect(271,33,50,50,9);c.clip()
- c.drawImage(branchLogo,271,33,50,50)
+ if(branchLogo)c.drawImage(branchLogo,271,33,50,50)
+ else label('24°',296,69,26,white,700,46,'center')
  c.restore()
  mark('shop',344,39,38,white)
  label('Paso de la Arena',398,69,31,white,600,300)
@@ -243,7 +283,10 @@ async function exportReport(x,p,scale,page=null){
    const l=59+243*i, img=backgrounds.get(key),ml=key==='ml'
    c.save()
    c.beginPath();c.roundRect(l,y,w,h,14);c.clip()
-   if(ml){
+   if(!img){
+    box(l,y,w,h,ml?'#ffe700':'#0a4d61',0)
+    mark('shop',l+w/2-16,y+10,32,ml?'#242b58':white)
+   }else if(ml){
     box(l,y,w,h,'#ffe700',0)
     const width=ref?146:216
     c.drawImage(img,l+(w-width)/2,y+(ref?3:17),width,width*img.height/img.width)
@@ -332,7 +375,7 @@ async function exportReport(x,p,scale,page=null){
   label(r?'Hasta '+date(r.cut)+' · Unidades netas':'Sin corte anterior',l+24,1424,19,gray,500,435)
   for(let j=0;j<4;j++){
    const v=r?.top[j],y=1466+j*98
-   const img=v&&pictures.get(photoId(v.code))
+   const img=v&&pictures.get(photoId(String(v.code||'')))
    if(img){
     box(l+14,y-30,90,90,'#c1dbe3',14)
     box(l+15,y-29,88,88,white,13)
