@@ -64,20 +64,21 @@ function thumbnail(code){
  const id=photoId(code)
  return '<button type="button" class="frame" data-sku="'+safe(code).replaceAll('"','&quot;')+'" aria-label="Foto de '+safe(code).replaceAll('"','&quot;')+'">'+(id?'<img alt="" src="/photos/'+Number(id)+'">':'<span>+ Foto</span>')+'</button>'
 }
-let cuts={}
-function shiftFor(day){
+let cuts={},calendars={}
+function shiftFor(day,exceptions=calendars[day.slice(0,7)]?.exceptions){
+ if(exceptions?.[day])return exceptions[day]
  const weekday=new Date(day+'T12:00:00Z').getUTCDay()
  return weekday===0?[]:[540,weekday===6?780:1080]
 }
 const hues=['#057387','#af630e','#325392','#775699','#426675','#867263']
 // El corte queda fijo en la hora local de la planilla o de su carga en Montevideo.
-function workTime(cut,clock){
+function workTime(cut,clock,exceptions=calendars[cut.slice(0,7)]?.exceptions){
  const [year,month,day]=cut.split('-').map(Number)
  const length=new Date(Date.UTC(year,month,0)).getUTCDate()
  const [h,min]=(clock||'23:59').split(':').map(Number)
  let total=0,used=0,days=0,shift=0,worked=0
  for(let i=1;i<=length;i++){
-  const [start=0,end=0]=shiftFor(cut.slice(0,8)+String(i).padStart(2,'0'))
+  const [start=0,end=0]=shiftFor(cut.slice(0,8)+String(i).padStart(2,'0'),exceptions)
   const minutes=end-start
   total+=minutes
   if(i>day)continue
@@ -86,7 +87,7 @@ function workTime(cut,clock){
   if(part>0)days++
   if(i===day){shift=minutes;worked=part}
  }
- return {total,used,days,shift,worked,elapsed:used/total}
+ return {total,used,days,shift,worked,elapsed:total?used/total:0}
 }
 function cutClock(r){
  if(!r)return null
@@ -118,7 +119,7 @@ function metrics(x,p){
  if(!x)return {series:[[],[]],channels:[]}
  const day=Number(x.cut.slice(-2)),[year,m]=x.month.split('-').map(Number)
  const length=new Date(year,m,0).getDate()
- const work=workTime(x.cut,cutClock(x)),days=x.days??work.days
+ const work=workTime(x.cut,cutClock(x)),days=x.days??workTime(x.cut,cutClock(x),{}).days
  const target=x.goal*work.elapsed
  const goalLine=Array.from({length:x.goal?day:0},(_,i)=>{
   const d=x.month+'-'+String(i+1).padStart(2,'0')
@@ -350,7 +351,7 @@ function render(id){
  kpi('goal','CUMPLIMIENTO AL CORTE',a.achieved!=null?pct(a.achieved):null,has?(a.target>0?'Facturado '+money(x.sales)+' sobre '+money(a.target)+' de meta proporcional':'Aún no transcurrieron horas de apertura'):'Ventas sobre la meta proporcional a las horas transcurridas')+
  kpi('sales','VENTAS DEL DÍA',a.dailyRate!=null?pct(a.dailyRate):null,has?(a.work.shift?(a.todaySales!=null?money(a.todaySales)+' de '+money(a.shiftTarget)+' para la jornada'+(a.work.worked>0&&a.work.worked<a.work.shift?' · '+pct(a.todaySales/(x.goal*a.work.worked/a.work.total))+' de la meta hasta esta hora':''):'Meta del día '+money(a.shiftTarget)+' · Falta el detalle diario'):'Día sin apertura programada'):a.todaySales!=null?money(a.todaySales):'Ventas del día sobre la meta de la jornada')+
  kpi('chart','PROMEDIO POR DÍA OPERATIVO',a.avg,x?a.days+' días · '+(x.days?'Cantidad informada':'Calendario de la tienda'):'Sin corte')+'</div>'+
- '<small class="schedule-note">Horario de Uruguay · Lun a vie 09:00–18:00 · Sáb 09:00–13:00 · Dom cerrado.</small></section>'+
+ '<small class="schedule-note">Horario de Uruguay · Lun a vie 09:00–18:00 · Sáb 09:00–13:00 · Dom cerrado. '+(Object.keys(calendars[m]?.exceptions||{}).length?'Jornadas especiales del mes · '+Object.keys(calendars[m].exceptions).length:'')+'</small></section>'+
  '<section class="slide">'+comparisonCard(x,a)+'<div class="duo sales-diff">'+
  kpi(trend(a.diff),'DIFERENCIA DE FACTURACIÓN',a.diff!=null?(a.diff>0?'+':'')+money(a.diff):null,a.prior!=null?'Al '+date(x.compareCut)+' · '+money(a.prior):'Sin importe comparable')+
  kpi(trend(a.diff),'VARIACIÓN DE FACTURACIÓN',a.variation,a.prior!=null&&a.prior<=0?'Base anterior no positiva':'Respecto al mismo día del mes anterior')+'</div><div class="duo">'+kpi(trend(both?x.goal-p.goal:null),'META FRENTE A '+month(prev).toUpperCase(),both?change(x.goal/p.goal-1):null,both?icon('past')+' '+money(p.goal)+' → '+icon('goal')+' '+money(x.goal):'Sin comparación disponible')+
@@ -395,7 +396,7 @@ function configure(){
 async function load(id){
  const r=await fetch('/api');if(r.status===401)return location.reload()
  if(!r.ok)throw Error('No se pudo consultar el historial.')
- const data=await r.json();rows=data.rows;cuts=data.cuts||{};today=data.today;catalog=data.catalog||{}
+ const data=await r.json();rows=data.rows;cuts=data.cuts||{};calendars=data.calendars||{};today=data.today;catalog=data.catalog||{}
  if(data.pending){$('#report').innerHTML='<article class="card empty"><div class="tag">CONFIGURACIÓN INICIAL</div><h2>Falta conectar la base de datos</h2><p>La carga de informes se habilitará cuando esté disponible el almacenamiento permanente.</p></article>';return}
  const select=$('#history');select.replaceChildren()
  for(const x of rows)select.add(new Option(date(x.cut)+' · '+timeLabel(x)+' · #'+x.id,x.id))
@@ -405,6 +406,7 @@ async function load(id){
  }
  select.hidden=$('#print').hidden=$('#size').hidden=$('#download').hidden=!rows.length
  select.onchange=()=>render(select.value)
+ if($('#calendar-open'))$('#calendar-open').disabled=false
  if($('#annual-open'))$('#annual-open').disabled=false
  $('#present').disabled=false;$('#catalog-open').disabled=false;$('#open').disabled=false;render(select.value)
 }

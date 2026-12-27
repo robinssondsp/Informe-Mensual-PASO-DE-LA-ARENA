@@ -269,9 +269,23 @@ def validate_time(record,raw,now):
         raise ReportError('La hora del corte no puede ser futura en Uruguay.')
     record['cutTime']=raw
 
+# Excepciones de la tienda para estas fechas concretas, sin repetición anual.
+SPECIAL_DAYS={
+    '2026-12':{'2026-12-24':'half','2026-12-25':'holiday','2026-12-26':'agreement','2026-12-31':'half'},
+    '2027-01':{'2027-01-01':'holiday','2027-01-02':'agreement'}
+}
+
+def day_hours(kind):
+    if kind not in ('holiday','agreement','half'):raise ReportError('Tipo de jornada inválido.')
+    return [540,780] if kind=='half' else []
+
+def initial_calendar(month):
+    kinds=SPECIAL_DAYS.get(month,{})
+    return dict(id=0,calendarMonth=month,kinds=kinds,exceptions={day:day_hours(kind) for day,kind in kinds.items()})
+
 def month_calendar(q,month):
     result=latest(q,'cal:'+month)
-    return result['exceptions'] if result else {}
+    return (result or initial_calendar(month))['exceptions']
 
 def minutes(raw):
     if not isinstance(raw,str) or not re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d',raw):
@@ -296,9 +310,14 @@ def save_calendar(month:str=Form(),changes:str=Form(),version:int=Form()):
         entries=json.loads(changes)
         if not isinstance(entries,dict):raise ReportError('Revisá el calendario.')
         exceptions={}
+        kinds={}
         for key,times in entries.items():
             day=date.fromisoformat(key)
             if day.isoformat()!=key or key[:7]!=month:raise ReportError('Fecha fuera del mes seleccionado.')
+            if isinstance(times,str):
+                exceptions[key]=day_hours(times)
+                kinds[key]=times
+                continue
             if not isinstance(times,list) or len(times) not in (0,2):raise ReportError('Faltan horarios.')
             period=[minutes(t) for t in times]
             if period and period[1]<=period[0]:raise ReportError('El cierre debe ser posterior a la apertura.')
@@ -311,10 +330,12 @@ def save_calendar(month:str=Form(),changes:str=Form(),version:int=Form()):
             tag='cal:'+month
             base=latest(q,tag)
             if version!=(base['id'] if base else 0):raise ReportError('El calendario cambió. Actualizá la página.')
-            if (base or {}).get('exceptions',{})!=exceptions:
-                record=dict(calendarMonth=month,exceptions=exceptions,saved=datetime.now(zone).isoformat(timespec='seconds'))
+            current=base or initial_calendar(month)
+            if current['exceptions']!=exceptions or current.get('kinds',{})!=kinds:
+                record=dict(calendarMonth=month,exceptions=exceptions,kinds=kinds,saved=datetime.now(zone).isoformat(timespec='seconds'))
                 q('INSERT INTO total_informes(mes,datos) VALUES(?,?)',tag,json.dumps(record))
-        return {'ok':True}
+                current=latest(q,tag)
+        return {'ok':True,'calendar':current}
     except ValueError as exc:
         raise invalid_report(exc) from None
 
@@ -332,6 +353,7 @@ def dashboard():
     calendars={}
     for r in rows:
         if 'calendarMonth' in r:calendars.setdefault(r['calendarMonth'],r)
+    for m in SPECIAL_DAYS:calendars.setdefault(m,initial_calendar(m))
     rows=[r for r in rows if 'calendarMonth' not in r]
     # Adjuntos de cortes antiguos sin modificar sus registros históricos.
     extras={r['detailOf']:r for r in rows if 'detailOf' in r}
@@ -366,14 +388,15 @@ def with_comparisons(records,calendars=None):
         report=dict(row,compareCut=target,comparison=by_day.get(target))
         report.pop('units',None)
         report['localChannels']=local_channels(row)
-        report['complete']=closed(row)
+        exceptions=(calendars or {}).get(row['cut'][:7],{}).get('exceptions',{})
+        report['complete']=closed(row,exceptions)
         parent=by_id.get(row.get('parent'))
         same=sources.get(target)
         # Solo restar un cierre completo del día inmediatamente anterior.
         before=(date.fromisoformat(row['cut'])-timedelta(days=1))
         prior=sources.get(before.isoformat())
         if before.month==date.fromisoformat(row['cut']).month and prior and prior['id']<row['id']:
-            if finished(prior,{}):
+            if finished(prior,exceptions):
                 report['priorClose']=prior['sales']
         if same:report['comparisonId']=same['id']
         if same and same.get('sellers'):report['comparisonSellers']=same['sellers']
@@ -495,18 +518,18 @@ def save(m,form,files,daily=None,prior_daily=None,archive=False,validate_only=Fa
         cur=latest(q,m)
         if str(cur['id'] if cur else 0)!=form.get('version'):raise ReportError('El informe cambió. Actualizá la página.')
         if archive:
-            if closed(cur):raise ReportError('Este mes ya tiene un cierre guardado.')
+            if closed(cur,month_calendar(q,m)):raise ReportError('Este mes ya tiene un cierre guardado.')
             current['archive']=True
             if cur and cur.get('counterConfirmed'):
                 ch=current['channels']
                 ch['counter']=ch.get('counter',0)+ch.pop('sellers',0)
                 current['counterConfirmed']=True
         elif prior:
-            if closed(old):raise ReportError('Ya existe un cierre anterior. Actualizá la página.')
+            if closed(old,month_calendar(q,prev)):raise ReportError('Ya existe un cierre anterior. Actualizá la página.')
             old=store(prior,old,'previousGoal',old['parent'] if old else None)
         elif not old:
             raise ReportError('Para empezar, adjuntá también las dos planillas del mes anterior.')
-        if prior_daily and not closed(old):raise ReportError('El detalle anterior requiere un cierre completo.')
+        if prior_daily and not closed(old,month_calendar(q,prev)):raise ReportError('El detalle anterior requiere un cierre completo.')
         if prior_daily:
             current['priorDaily']=daily_totals(prior_daily,old['cut'],old['sales'])
         elif cur and 'priorDaily' in cur:current['priorDaily']=cur['priorDaily']
@@ -612,7 +635,7 @@ def annual(year:int):
                     v=Decimal(qty)
                     units[code]+=v
                     n+=v
-            periods.append(dict(month=m,id=r['id'],cut=r['cut'],complete=closed(r),sales=r['sales'],
+            periods.append(dict(month=m,id=r['id'],cut=r['cut'],complete=closed(r,month_calendar(q,m)),sales=r['sales'],
                     units=str(n) if n is not None else None,detail=bool(detail)))
     used=[r for r in periods if 'id' in r]
     top=sorted(((k,v) for k,v in units.items() if v>0),key=lambda pair:(-pair[1],pair[0]))[:4]

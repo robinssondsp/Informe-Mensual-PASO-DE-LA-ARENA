@@ -333,3 +333,31 @@ class Test(unittest.TestCase):
             self.assertEqual(year()['sales'],3*60090)
             self.assertEqual(c.post('/annual',data=dict(month='2025-06',version=0),files=report('06',30)).status_code,200)
             self.assertEqual(year()['sales'],4*60090)
+
+ def test_special_store_days(self):
+    from unittest.mock import patch
+    import json
+    with tempfile.TemporaryDirectory() as td,patch.dict(os.environ,{'DB_FILE':td+'/hours.db'}):
+        with TestClient(app.app) as c:
+            c.headers.update({'X-Total':'1','Origin':'http://testserver'})
+            c.post('/login',data=dict(user='Vendedor',password='clave-de-prueba'))
+            def calendars():return c.get('/api').json()['calendars']
+            data=calendars()
+            for m,expected in [('2026-12',200),('2027-01',196)]:
+                shifts=[app.schedule(date.fromisoformat(f'{m}-{i:02}'),data[m]['exceptions']) for i in range(1,32)]
+                self.assertEqual(sum(end-start for start,end in filter(bool,shifts)),expected*60)
+            self.assertEqual(data['2026-12']['exceptions']['2026-12-31'],[540,780])
+            self.assertNotIn('2027-12',data)
+            self.assertTrue(app.closed({'cut':'2026-12-31','cutTime':'13:00'},data['2026-12']['exceptions']))
+            def write(kinds,version=0):
+                return c.post('/calendar',data=dict(month='2027-01',changes=json.dumps(kinds),version=version))
+            self.assertEqual(write({'2027-01-01':'unknown'}).status_code,422)
+            self.assertEqual(write({f'2027-01-{i:02}':'holiday' for i in range(1,32)}).status_code,422)
+            changed={'2027-01-01':'agreement','2027-01-02':'holiday'}
+            self.assertEqual(write(changed).status_code,200)
+            cal=calendars()['2027-01']
+            self.assertEqual(cal['kinds'],changed)
+            self.assertEqual(write({}).status_code,422)
+            self.assertEqual(write({},cal['id']).status_code,200)
+            self.assertEqual(calendars()['2027-01']['exceptions'],{})
+            self.assertEqual(calendars()['2026-12'],data['2026-12'])

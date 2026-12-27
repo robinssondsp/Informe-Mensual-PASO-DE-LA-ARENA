@@ -1,6 +1,6 @@
-<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Informe semanal · TOTAL</title><link rel="stylesheet" href="/static/style.css?v=24"><script defer src="/static/app.js?v=25"></script><link rel="stylesheet" href="/static/motion.css?v=2"><script defer src="/static/motion.js?v=2"></script></head>
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Informe semanal · TOTAL</title><link rel="stylesheet" href="/static/style.css?v=26"><script defer src="/static/app.js?v=26"></script><link rel="stylesheet" href="/static/motion.css?v=2"><script defer src="/static/motion.js?v=2"></script></head>
 <body><header><nav><div class="identity"><img id="total-logo" src="/static/total-uruguay.webp" alt="Herramientas TOTAL Uruguay"><div class="branch"><img id="branch-logo" src="/static/24-grados.webp" alt=""><strong><svg class="shop-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10v11h18V10M2 10l2-7h16l2 7q-2 4-5 0-2 4-5 0-2 4-5 0-3 4-5 0M9 21v-6h6v6"/></svg>Paso de la Arena</strong></div></div><div id="stage-controls" hidden><button id="back-slide" aria-label="Anterior">‹</button><span id="slide-index" aria-live="polite"></span><button id="next-slide" aria-label="Siguiente">›</button><button id="leave">Salir</button></div><button id="logout" class="plain">Cerrar sesión</button></nav></header>
-<main><div class="toolbar"><div><div class="tag">INFORME SEMANAL &nbsp; / &nbsp; UYU</div><h1>Rendimiento comercial</h1></div><div class="actions"><select aria-label="Corte guardado" id="history" hidden></select><button class="plain" id="print" hidden>Imprimir</button><select id="size" aria-label="Resolución de imagen" hidden><option value="1">Full HD · 1080 × 1920</option><option value="2">4K · 2160 × 3840</option></select><button class="plain" id="download" hidden>Descargar PNG</button><button type="button" class="plain" id="catalog-open" disabled>Agregar SKU</button><a class="jump" href="#sellers">Ver vendedores</a><button type="button" id="annual-open" disabled class="plain">Resumen anual</button><button id="present" type="button" disabled>▷ Presentar informe</button><button id="open" disabled>↑ &nbsp; Subir datos</button></div></div>
+<main><div class="toolbar"><div><div class="tag">INFORME SEMANAL &nbsp; / &nbsp; UYU</div><h1>Rendimiento comercial</h1></div><div class="actions"><select aria-label="Corte guardado" id="history" hidden></select><button class="plain" id="print" hidden>Imprimir</button><select id="size" aria-label="Resolución de imagen" hidden><option value="1">Full HD · 1080 × 1920</option><option value="2">4K · 2160 × 3840</option></select><button class="plain" id="download" hidden>Descargar PNG</button><button type="button" class="plain" id="catalog-open" disabled>Agregar SKU</button><a class="jump" href="#sellers">Ver vendedores</a><button type="button" id="calendar-open" class="plain" aria-haspopup="dialog" disabled>Calendario laboral</button><button type="button" id="annual-open" disabled class="plain">Resumen anual</button><button id="present" type="button" disabled>▷ Presentar informe</button><button id="open" disabled>↑ &nbsp; Subir datos</button></div></div>
 <p id="error" role="alert"></p><section id="report"><p role="status">Cargando informe…</p></section></main>
 <dialog><form id="upload"><div class="line"><h2>Subir datos</h2><button type="button" class="plain" id="close" aria-label="Cerrar">✕</button></div>
 <p>Usá los acumulados de Zeta desde el día 1. Las dos planillas de cada mes deben terminar en la misma fecha.</p>
@@ -38,4 +38,21 @@
 </dialog>
 <script defer src="/static/photo.js?v=6"></script>
 <script defer src="/static/catalog.js?v=6"></script>
-<script defer src="/static/export.js?v=23"></script><script defer src="/static/present.js?v=17"></script><script defer src="/static/annual.js?v=22"></script></body></html>
+<script defer src="/static/export.js?v=23"></script><script defer src="/static/present.js?v=17"></script><script defer src="/static/annual.js?v=22"></script><dialog id="calendar-dialog" aria-labelledby="cal-title">
+<div class="line"><h2 id="cal-title">Calendario laboral</h2><button id="cal-close" type="button" aria-label="Cerrar calendario" class="plain">✕</button></div>
+<small>Opcional · Elegí un día y marcá el tipo de jornada. El horario habitual se aplica al resto del mes.</small>
+<div class="cal-nav"><button type="button" id="cal-back" aria-label="Mes anterior">‹</button><input type="month" aria-label="Mes del calendario" id="cal-month" min="2000-01" max="9999-12"><button type="button" id="cal-next" aria-label="Mes siguiente">›</button></div>
+<div id="cal-grid"></div>
+<div id="cal-options" role="group" aria-labelledby="cal-day">
+<strong id="cal-day"></strong>
+<button type="button" data-kind="regular">Horario habitual</button>
+<button type="button" data-kind="holiday">Feriado no laborable <small>0 h</small></button>
+<button type="button" data-kind="half">Media jornada <small>09:00 a 13:00</small></button>
+<button type="button" data-kind="agreement">Acuerdo empresarial <small>0 h</small></button>
+</div>
+<div id="cal-total" aria-live="polite"></div>
+<div id="cal-list"></div>
+<p id="cal-message" role="status"></p>
+<div class="line"><button type="button" class="plain" id="cal-revert">Descartar cambios</button><button type="button" id="cal-save">Guardar mes</button></div>
+</dialog>
+<script defer src="/static/calendar.js?v=26"></script></body></html>
