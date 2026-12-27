@@ -332,7 +332,7 @@ function comparisonCard(x,a){
 }
 function localSalesCard(x){
  const data=x?.localChannels
- const parts=[['counter','Mostrador'],['ml','Mercado Libre Paso de la Arena'],['dist','Distribución'],['official','Importadores · Tienda oficial']]
+ const parts=[['counter','Mostrador'],['ml','Mercado Libre'],['dist','Distribución'],['official','Importadores · Tienda oficial']]
  const entries=parts.map(([key,label])=>'<div><span>'+label+'</span><strong>'+(data?money(data.channels[key]):'—')+'</strong></div>').join('')
  const total=x?.sales
  const detail=data?'Desglose de cuatro canales seleccionados (subtotal '+money(data.selectedTotal??parts.reduce((sum,[key])=>sum+data.channels[key],0))+')':'Falta un desglose de vendedores conciliado con Zeta'

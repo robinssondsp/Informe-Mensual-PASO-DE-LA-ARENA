@@ -451,7 +451,14 @@ header nav{height:auto;min-height:86px;padding:8px 0;flex-wrap:wrap}
 #report .local-sales .tag,#report .local-sales small{color:#294d5b}
 .local-sales-total{font-size:clamp(24px,4vw,44px);font-weight:800;color:#07516a;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;margin:8px 0}
 .local-sales-parts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:16px}
-.local-sales-parts>div{padding:12px;border:1px solid #98aeb8;border-radius:8px;background:#ffffff80;min-width:0}
+.local-sales-parts>div{
+ padding:12px;border:1px solid #6698a7;border-radius:8px;min-width:0;
+ background:
+  repeating-linear-gradient(132deg,#ffffff26 0 1px,transparent 1px 3px,#134b600d 3px 4px,transparent 4px 6px),
+  linear-gradient(115deg,transparent 12%,#f4ffff6b 32%,transparent 51%,#25637a12 78%,#ecffff42),
+  linear-gradient(180deg,#def7fa 0%,#b0dce6 38%,#9ac7d4 70%,#8bb8c9 100%);
+ box-shadow:inset 0 2px 1px #ffffffed,inset 1px 0 1px #ecffffa6,inset 0 -3px 3px #15495938,0 1px 0 #ffffffc4,0 2px 4px #123c4a30;
+}
 .local-sales-parts span{display:block;font-size:12px;font-weight:650;overflow-wrap:anywhere}
 .local-sales-parts strong{display:block;font-size:clamp(14px,1.8vw,20px);margin-top:5px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 @media(max-width:760px){.local-sales-parts{grid-template-columns:repeat(2,minmax(0,1fr))}}
